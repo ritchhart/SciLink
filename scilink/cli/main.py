@@ -229,6 +229,11 @@ def main():
         sys.argv = [sys.argv[0] + ' instrument'] + sys.argv[2:]
         return instrument_main()
 
+    elif command == 'campaign':
+        from scilink.cli.campaign import main as campaign_main
+        sys.argv = [sys.argv[0] + ' campaign'] + sys.argv[2:]
+        return campaign_main()
+
     elif command == 'fetch-xrd-library':
         from scilink.cli.fetch_data import main as fetch_main
         sys.argv = [sys.argv[0] + ' fetch-xrd-library'] + sys.argv[2:]
@@ -296,6 +301,10 @@ Available Commands:
 
   instrument    What the instruments on this machine remember from live runs
                 (recipes, past runs): scilink instrument list/show/forget
+
+  campaign      The samples, experiments, data and results of one campaign,
+                kept as plain text beside the session
+                (scilink campaign init/list/show/add/get/link/query)
 
   fetch-xrd-library
                 One-time download of the prebuilt XRD fingerprint reference

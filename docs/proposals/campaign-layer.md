@@ -1,8 +1,11 @@
 # Proposal: the campaign is a thing, not a folder
 
-Status: plan, drafted 2026-12-04 on `feature-campaign-visualization`, revised
-the same day with the decisions under "Settled". Nothing
-implemented. The measurements below are from one real campaign
+Status: drafted 2026-12-04 on `feature-campaign-visualization`, revised the
+same day with the decisions under "Settled". **Stage 1 is implemented**
+(`scilink/campaign/`, `scilink campaign`, `tests/test_campaign_store.py`) and
+checked against the campaign below — see "What the schema check against the
+real campaign showed". Stages 2-6 are not started.
+The measurements below are from one real campaign
 (`meta_session_20261012_151701`, aqueous phosphate lanthanide separations
 screening: 20 delegations, 29 analysis result directories, 767 files, 107 MB,
 mid-October to early December 2026) and from the code on `main` at e26a6a9b.
@@ -112,17 +115,30 @@ batch        id, label, description{}, planned_count?, plan_iteration?,
              planned|prepared|abandoned, created
 sample       id, label, batch_id?, planned|prepared|consumed|abandoned,
              description{}, created, source (plan iteration | ingest | manual)
-experiment   id, title, sample_ids[], batch_ids[], protocol_ref?,
-             plan_iteration?, planned|running|done|abandoned,
-             performed_on, instrument?
+experiment   id, title, sample_ids[], protocol_ref?, plan_iteration?,
+             planned|running|done|abandoned, performed_on, instrument?
 datafile     id, path, kind (raw|processed|figure|report|script|intermediate),
-             sample_ids[], batch_ids[], experiment_id?, sha256?, ingested, mtime
-result       id, title, path, kind, experiment_id?, sample_ids[], batch_ids[],
+             sample_ids[], experiment_id?, sha256?, ingested, mtime
+result       id, title, path, kind, experiment_id?, sample_ids[],
              derived_from[] (datafile|result ids), analysis_id?, verdict?
 ```
 
+**No `batch_ids[]` anywhere.** An experiment may operate on a subset of a
+batch, or across several, and `sample_ids[]` already says exactly which — so a
+batch link is derivable (`sample_ids → sample.batch_id`) and storing it too
+would be a second answer to the same question. Queries by batch go through the
+join.
+
 `derived_from` is the lineage edge, populated from `analysis_results` rather
 than from directory names.
+
+**Experiments carry the meaning; batches carry the provenance.** An experiment
+is the semantic unit and is deliberately broad — an analysis, a treatment, an
+instrument run. A batch is narrower and structural: a set of samples linked
+*temporally and/or spatially*, which is the provenance that cannot be
+reconstructed later (same plate, same prep, same day). Neither subsumes the
+other, and the status view keys open work to **experiments**, because that is
+what a person has or has not done.
 
 **Batches, not parent samples.** An earlier draft had
 `sample.parent_sample_id`, which is ambiguous — it reads as "this aliquot came
@@ -140,6 +156,18 @@ edge and not this field. (Called `batch_sample_id` in discussion; written
 identifies a sample is as often a treatment, a geometry, a provenance or a
 substrate as it is a composition, and a field named for one of those invites an
 ingest agent to force the others into it.
+
+**A datafile is per sample; a reduction is a result.** This is the line between
+the two record types, and it is sharp enough to implement. Ingest **splits** a
+multi-sample acquisition — a plate-reader export covering 24 wells — into one
+`datafile` row per sample, and processed outputs mirror the shape of the raw
+dataset they came from. The rule behind it: *being processable is part of what
+defines a sample*, so a sample's own data earns a row. Anything that reduces,
+aggregates or transforms **across** that shape — a fitted isotherm over the
+plate, a trend across a batch, a figure combining arms — is a `result` with
+`derived_from` pointing at the datafiles it consumed. An experiment's output is
+therefore usually 1:1 with one batch; subsets and mixtures are legitimate and
+keep `sample_ids[]` an array, but the norm is exactly one entry.
 
 Three further notes on shape:
 
@@ -346,10 +374,11 @@ Backend first, per CLAUDE.md "Sequencing — hard features first, UI later".
 Each stage is independently useful and testable headless.
 
 1. **Schema, store, derived index.** `campaign.json` read/write under a lock,
-   SQLite projection, `scilink campaign show`. Backfill from an existing
-   session directory (`deliverables.json` + `analysis_results` +
-   `delegation_ledger`) so this campaign becomes the first test case rather
-   than a migration problem.
+   ID minting, SQLite projection, `scilink campaign init/show/query`.
+   **Converting existing sessions is explicitly not a goal** — the campaign
+   above is used to check the schema holds against real shapes and volumes,
+   not as a migration target. A backfill reader may appear later as a
+   convenience; nothing should be designed around it.
 2. **Linking and ingest.** The filename recogniser, the ingest agent, the
    `needs_review` and open-questions trays, `notebook/` watched. Measured on
    this campaign's 767 files, where the correct answers are known.
@@ -366,6 +395,49 @@ Each stage is independently useful and testable headless.
    editor, then the schema browser. The notebook panel comes before the browser
    because it is the only one of the three that lets a person *write* to the
    campaign, which is what closes the ingest loop.
+
+## What the schema check against the real campaign showed
+
+Stage 1 was checked by building an equivalent campaign from
+`meta_session_20261012_151701` — read-only, as a shape and volume check, not a
+migration. Results, because two of them change what the ingest agent has to do.
+
+**Volume is a non-issue.** 17 batches, 22 samples, 17 experiments, 531
+datafiles and 20 results come to a **179 KB** `campaign.json`, written in
+**0.53 s**; the SQLite projection is 180 KB, builds in **0.01 s** and answers a
+three-table group-by in under a millisecond once cached. Nothing here needs a
+server, and the one-document decision (settled item 1) costs nothing at this
+scale. `tests/test_campaign_store.py` pins those shapes.
+
+**The filename convention parses 22 of 27 notebook files, and the 5 it refuses
+are all correct refusals.** `ConditionsBackup.txt`, `skax_lib.py`,
+`saturation_screening_v2.py`, `saturation_screening_v3.py` and
+`whole_plate_turbidity_control.skax` are scripts, a backup and an undated
+control — none is a sample. So the ingest agent's first job is not fuzzy
+matching, it is **classification**: *is this a sample's data at all?* A
+deterministic parser cannot answer that, which is the argument for the agent
+doing it.
+
+**Two parser traps the agent has to avoid**, both found this way:
+
+1. `101426_Phosphate_Campaign_Notebook.txt` matches `MMDDYY_Descriptor` and
+   became a sample called "Phosphate". The notebook narrative is an ingest
+   *source* and must be excluded from sample parsing by construction, not by
+   a name heuristic.
+2. `102226_DyNO33_NaDBP` and `102226_DyNO33_NaH2PO4` collapsed into one batch,
+   because what follows the second underscore is not a replicate qualifier —
+   it is the **condition**, and these are two different experiments. Taking
+   the first token as the descriptor silently merged them. A human reading the
+   two names would never confuse them, which is exactly the judgement the
+   agent is for.
+
+**Most files start unplaced, and that is the honest state.** 509 of 531
+datafiles had no sample inferable from their path, because they are agent
+outputs under `analysis/results/<run>/`. They are registered and queued rather
+than dropped, which is the design working — but it means the open-questions
+tray is the main surface on day one, and that linking agent outputs back to
+samples must come from the run's own record (`analysis_results`), not from
+paths.
 
 ## The UI: status before schema
 
@@ -436,16 +508,21 @@ Decided 2026-12-04; recorded so these are not relitigated mid-build.
    one campaign on a shared lab server is explicitly not handled here, rather
    than half-handled.
 
+5. **Open work is keyed to experiments.** Batches are temporal/spatial
+   provenance, not the unit of progress; an experiment's `sample_ids[]` says
+   which part of which batches it touched, so `batch_ids[]` is dropped as
+   derivable.
+6. **Ingest splits per sample.** Processed outputs mirror the shape of the raw
+   dataset; reductions and meta-transformations across that shape are
+   `result` records, not datafiles.
+
 ## Open questions
 
-1. **Does the status view key open work to batches or to experiments?** An
-   experiment over a 24-well batch is one row or twenty-four depending on what
-   went wrong, and the answer probably differs between "what should I do next"
-   and "what failed". Worth deciding against a real screening run rather than
-   on paper.
-2. **What does ingest do with a file that spans batches?** A plate reader
-   export covers every well at once, so one `datafile` legitimately carries
-   many `sample_ids`. The schema allows it; whether the *processed* outputs
-   should be split per sample at ingest or stay one row with a per-sample
-   index is open, and the `.skax` exports in this campaign are the case to
-   measure it on.
+1. **Does a `planned` sample exist before its batch is prepared?** Stage 1
+   allows it (status is on the row) but nothing mints one, since plans mint
+   batches. The case that would need it is a plan naming specific named
+   samples rather than a grid — worth leaving unbuilt until one appears.
+2. **Where does `campaign.sqlite` live for a read-only campaign?** Writing the
+   index beside a campaign the session may not write to contradicts rule 2
+   above; the likely answer is a per-session cache directory keyed by campaign
+   path, decided when cross-campaign queries get built in stage 3.

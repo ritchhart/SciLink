@@ -130,6 +130,12 @@ celerybeat.pid
 # SageMath parsed files
 *.sage.py
 
+# Campaign layer: campaign.json is the source of truth and belongs to the
+# campaign, not the repo; the index and the write backup are derived.
+campaign.sqlite
+campaign.json.bak
+campaign.sqlite.building
+
 # Environments
 .env
 .env*.local
