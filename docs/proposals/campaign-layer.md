@@ -1,0 +1,451 @@
+# Proposal: the campaign is a thing, not a folder
+
+Status: plan, drafted 2026-12-04 on `feature-campaign-visualization`, revised
+the same day with the decisions under "Settled". Nothing
+implemented. The measurements below are from one real campaign
+(`meta_session_20261012_151701`, aqueous phosphate lanthanide separations
+screening: 20 delegations, 29 analysis result directories, 767 files, 107 MB,
+mid-October to early December 2026) and from the code on `main` at e26a6a9b.
+
+A campaign — a sample set, the experiments run on it, the data those produced
+and the results derived from that data — is the unit scientific work is
+actually organised in. In SciLink today it is a side effect: a session
+directory, a chat history, and a set of agent-chosen subfolders. It cannot be
+listed, queried, resumed by name, or shown to a person, and nothing but the
+chat log says that a `.csv` dropped in November belongs to a sample first
+prepared in October. This proposal gives the campaign an explicit schema, a
+file layout, an ingest path, and an agent-facing query surface, and makes it
+the primary object in the web UI.
+
+**This is not a fourth mode.** The mode universe stays at three. The campaign
+layer sits *under* all three, like `scilink/live/`: plan, analyze and simulate
+read and write it through tools, and none of them owns it.
+
+## The problem, measured
+
+The campaign's own records already contain nearly every field this proposal
+asks for. They are written where they cannot be read.
+
+**Lineage is recorded twice, and the readable copy is thrown away.** When a
+derivation runs, `analysis_results` gets a structured
+`"derived_from": <parent analysis_id>`
+(`analysis_orchestrator_tools.py:2241`). The output *directory* is named
+separately, from the source file's name truncated to 30 characters
+(`analysis_orchestrator_tools.py:2228`). When the source of a derivation is
+itself a derivation, that prefix stacks, so the campaign contains:
+
+```
+analysis/results/derive_derive_derive_derive_derive_tu_derive_20261112_140155_023
+```
+
+Five `derive_` prefixes and no remaining indication of what was derived. The
+provenance was captured correctly in the record and lost in the name. This one
+directory is the proposal in miniature: the data exists, the projection of it
+that a human or an agent would read does not.
+
+**The delegation ledger is undistilled, not stale.** It is 396 KB — the entire
+`checkpoint.json` apart from six short scalars — across 20 entries, ~20 KB
+each. Where it goes:
+
+| field | total | per entry |
+|---|---|---|
+| `files_produced` | 134.6 KB | 6.9 KB |
+| `task` | 107.5 KB | 5.5 KB |
+| `summary` | 106.4 KB | 5.4 KB |
+| `warnings` | 26.5 KB | 1.4 KB |
+| `key_findings` | **2 bytes** | — |
+
+`files_produced` on the largest entry is **226 absolute paths** — `run_log.json`
+beside `heatmaps.png` beside intermediate PNGs, with nothing marking which of
+them anyone was meant to look at. `task` is the delegation prompt stored
+verbatim. And `key_findings`, the one field whose purpose is to carry the
+distilled result forward, is **empty on all 20 entries** — both orchestrators
+have code to populate it (`analysis_orchestrator.py:1677`,
+`planning_orchestrator.py:1658`) and in this campaign neither did.
+
+So the ledger is not a log of what happened. It is an archive of what was said,
+with the summary field unfilled. A campaign database is what lets it shrink: a
+ledger entry should carry a handful of record IDs, not 226 paths.
+
+**The human already maintains the missing index by hand.** In
+`uploads/Notebook/` (an ad-hoc folder, nothing in the codebase reads it):
+
+```
+101426_DyTurbidityScreen.skax
+101426_DyTurbidityScreen_16h_sonicated.skax
+101426_Phosphate_Campaign_Notebook.txt
+...
+120126_DyNO33_PAA_pH.csv
+```
+
+`MMDDYY_Descriptor`, consistent across two months and three instruments, plus a
+running `*_Campaign_Notebook.txt`. The convention is stable, machine-parseable,
+and completely invisible to the system.
+
+## What already exists and should be extended
+
+Four seams mean this is mostly a joining job, not a greenfield one.
+
+1. **`planning/deliverables.json`** — a ledger of marked outputs,
+   `{path, title, deliverable}`, 20 entries in this campaign. Agents already
+   volunteer their finished artifacts through `record_deliverable()`
+   (`planning_agents/user_interface.py:23`); `load_deliverables()` reads them
+   back by rglob (`:48`). This is the "results" table with three columns.
+   Adding fields is backward compatible — existing entries simply lack them.
+2. **`analysis_results[].derived_from` / `sources`** — the lineage edges,
+   already structured, already written.
+3. **`session_meta.json`** — `{"name": ..., "named_by": "agent"}`. The
+   campaign's identity field has somewhere to live.
+4. **`session_prefixes()` with `legacy_prefixes`** (`scilink/ui/vocabulary.py:314`)
+   — the rename seam, already exercised: planning sessions carry
+   `legacy_prefixes: ["campaign_session"]`, so a prefix has been renamed here
+   before without breaking resume.
+
+## Schema
+
+Five record types and one edge type. Deliberately small; this is an index over
+the filesystem, not a LIMS.
+
+```
+campaign     id, title, objective, created, status, notebook_paths[]
+batch        id, label, description{}, planned_count?, plan_iteration?,
+             planned|prepared|abandoned, created
+sample       id, label, batch_id?, planned|prepared|consumed|abandoned,
+             description{}, created, source (plan iteration | ingest | manual)
+experiment   id, title, sample_ids[], batch_ids[], protocol_ref?,
+             plan_iteration?, planned|running|done|abandoned,
+             performed_on, instrument?
+datafile     id, path, kind (raw|processed|figure|report|script|intermediate),
+             sample_ids[], batch_ids[], experiment_id?, sha256?, ingested, mtime
+result       id, title, path, kind, experiment_id?, sample_ids[], batch_ids[],
+             derived_from[] (datafile|result ids), analysis_id?, verdict?
+```
+
+`derived_from` is the lineage edge, populated from `analysis_results` rather
+than from directory names.
+
+**Batches, not parent samples.** An earlier draft had
+`sample.parent_sample_id`, which is ambiguous — it reads as "this aliquot came
+from that stock" but gets used for "these are the 24 wells of one plate", and
+the two need different queries. A **batch** is the flexible grouping: replicates,
+a matrix of conditions, wells of a plate, parallel arms of one experiment.
+Samples are grouped by sharing a `batch_id`, and a batch carries its own label
+and description because it is the thing a human names ("the Nd PAA plate") and
+the thing a plan can declare before any sample physically exists. A genuine
+aliquot-of relationship, if it turns out to be needed, is a `derived_from`-style
+edge and not this field. (Called `batch_sample_id` in discussion; written
+`batch_id` here since it references a `batch` row.)
+
+`description{}` rather than `composition{}` — an open dict, because what
+identifies a sample is as often a treatment, a geometry, a provenance or a
+substrate as it is a composition, and a field named for one of those invites an
+ingest agent to force the others into it.
+
+Three further notes on shape:
+
+**There is no todo record.** A todo is a planned experiment with no linked
+result — a join, not an entity. This matters: a todo table would drift out of
+agreement with the plan it came from, and the campaign would then hold two
+answers to "what's left". Rendering open work as a query over
+`experiment.status` and `result` linkage means it cannot go stale. Placeholders
+per hypothesis come from the plan's `proposed_experiments`, each registered as
+a `planned` experiment at approval time.
+
+**`verdict?` on a result references, never copies.** The analysis agents stamp
+a `verdict_record` (`exp_agents/_replay.py`) and that stays authoritative; the
+campaign stores the ID and the one-word outcome.
+
+**The campaign does not own plan content.** It references plan iterations by
+number. The reason is recorded in CLAUDE.md under "The transition shim":
+`resync_portfolio` exists only because a nested copy of plan directions went
+stale and served old data to ~50 readers. A campaign database that mirrors
+`plan_history` would reproduce that bug at a larger scale.
+
+## Source of truth: text is authoritative, the index is derived
+
+`campaign.json` (one per campaign, at the campaign root) is the source of
+truth: human-readable, hand-editable, diffable, and the thing a person fixes in
+a text editor when an agent mis-links a file. A SQLite index is **built from
+it** for the visualiser's joins and for `campaign_query`, and is disposable —
+delete it and it rebuilds. Not the reverse.
+
+The requirements drive this. "Readily inspectable" and "has to be realistically
+human-curatable" both fail against a binary store: nobody repairs a wrong
+sample link in SQLite by hand, OneDrive cannot merge it, and `git diff` cannot
+show it. The cost is that concurrent writers need a lock — the same lock the
+instrument home and skill stores already take (CLAUDE.md, "The provider and the
+stores are shared").
+
+**No agent reads `campaign.json` directly.** The campaign reaches an agent only
+through tools:
+
+```
+campaign_query(select, where)        → rows, not files
+campaign_register(kind, fields)      → id
+campaign_link(id, to_id, relation)   → confirmation
+campaign_open_questions()            → unlinked files, planned-not-run
+```
+
+This rule has to hold from the first commit. The context saving this proposal
+claims is entirely conditional on it: a 400 KB manifest pasted into a prompt is
+the 400 KB ledger with extra steps. The precedent is `query_knowledge_data` —
+a directory database is queried, never injected.
+
+## Ingest: the agent links, and asks when it cannot
+
+An ingest agent reads each new file and proposes where it belongs. Filenames
+are a signal, not a parser contract: `MMDDYY_Descriptor` is recognised
+deterministically where it fits, and everything else — a dropped word, odd
+capitalisation, `DyNO33` against `Dy(NO3)3`, a date in the body of a notebook
+entry rather than the name — is the model's job, which is what models are
+reliably good at. Three outcomes, and the third is the load-bearing one:
+
+- **Confident link** → written, with `source: ingest` and what matched.
+- **Plausible link** → written, flagged `needs_review`, surfaced in the UI.
+- **No confident link** → the file is registered as a `datafile` with no
+  sample or experiment, and lands in an **open questions** tray with the
+  agent's question attached ("is `120126_DyNO33_PAA_pH.csv` the pH series for
+  `DyNO33_PAA`, or a new sample?").
+
+The file is never left out of the database for want of a link, and a link is
+never invented silently. This mirrors `complete_locked_schema`, which aliases
+only unambiguous drift and reports the rest as `locked_schema_gap` rather than
+a silent NaN — an unresolved link a person can see beats a wrong one nobody
+can.
+
+The notebook `.txt` is an ingest source in its own right, not just an
+attachment: it is the human's event log, and parsing it loosely (proposed
+entries, human-confirmed) is how experiments that nobody told the system about
+enter the database.
+
+## Identity: campaign IDs are typed, sample IDs are issued
+
+These are two different problems and conflating them is how the scheme becomes
+unusable.
+
+**The campaign ID is human-transcribable**, because its job is to be written in
+a paper notebook and said out loud: `CdSeNPs_ElectrodeFabrication_122526`. It
+lives in `session_meta.json`, not in the directory name — `deliverables.json`
+stores **absolute** paths (20 of them here), so renaming campaign directories
+breaks the existing ledger for no benefit the metadata field doesn't give.
+
+**Sample IDs are issued by the system, not propagated by the human.** Nobody
+carries a hundred unique IDs by hand, and a scheme that assumes it will be
+ignored on the first busy day. Two paths:
+
+- **Plan A — issued at the source.** Where the equipment is driven by SciLink
+  (an Opentrons protocol, an MCP instrument, generated code), IDs are minted
+  when the samples are defined and written into the protocol and its outputs.
+- **Plan B — resolved at ingest.** A human arrives with "the Nd PAA plate" or a
+  file named for a tray position. The ingest agent matches it to issued IDs
+  where it can, and where the input is too generic it **mints** IDs and records
+  the loose human label as `sample.label`. The human keeps referring to things
+  their own way; the database keeps identity.
+
+So `sample.label` is the human's name and is not required to be unique;
+`sample.id` is the system's and is.
+
+**The batch is what a plan mints.** An approved plan rarely knows its
+individual samples — it knows "24 wells, Nd/PAA, pH 3 to 9". So approval mints
+a **batch** ID (with `planned_count`), and sample IDs are minted when the
+samples are actually made or first ingested. This is why the batch needs a row
+of its own: at plan time it is the only sample-side thing that exists. A plan
+that is never executed leaves a `planned` batch, which an `abandoned` tag
+retires — a bookkeeping state, not a collision risk, since nothing was minted
+per sample.
+
+**ID format: 8 characters, uniqueness checked at mint.** Short enough to read
+off a vial and type into a notebook, large enough that a campaign will never
+exhaust it. One implementation note: draw from an alphabet that excludes
+visually ambiguous characters — Crockford base32 (no `I`, `L`, `O`, `U`) is the
+usual choice, giving 32⁸ ≈ 1.1 × 10¹² and removing the `0`/`O` and `1`/`l`
+transcription errors that matter precisely because these IDs get hand-copied.
+Minting checks the campaign for an existing ID and redraws, so collision is not
+a probabilistic argument at all.
+
+## File layout
+
+Additive. Existing agent subfolders keep working; the campaign root gains three
+things.
+
+```
+<campaign>/
+  campaign.json          # source of truth
+  campaign.sqlite        # derived index, disposable, gitignored
+  notebook/              # ingest inbox — codified, watched
+  outputs/               # the only place a person needs to look
+  analysis/ planning/ uploads/   # unchanged
+```
+
+`notebook/` becomes a real convention rather than one user's folder: watched,
+ingested, and the documented answer to "where do I put the data I just took".
+
+`outputs/` holds **copies**, not symlinks — OneDrive and Windows make symlinks
+a support burden, and this tree is already on OneDrive. The manifest records
+provenance back to the originating run directory, so a copy is never orphaned.
+Run directories keep their `_scratch` / `_tmp` convention and stay as the
+audit trail; nothing is deleted.
+
+## What this does for context budget
+
+The current shape is not that workers are overloaded — it is that the
+*orchestrator* carries everything and the workers' results are never distilled.
+Worth stating because it narrows the work:
+
+- **The lean tool-focused worker already exists.** `run_derivation` is handed
+  `sources`, `task`, `code`, an executor and an output directory
+  (`analysis_orchestrator_tools.py:2230`) — no chat history, no orchestrator
+  messages. Data processing is already shaped the way it should be.
+- **The orchestrator's history is managed bluntly.** Tool results over 30 KB
+  are truncated to 5 KB once the total passes 100 K chars
+  (`planning_orchestrator.py:1748`). That is a length cap, not a summary:
+  `chat_history.json` here is 753 KB.
+- **The ledger is where the waste is**, per the table above.
+
+The campaign layer addresses the third directly: `files_produced` becomes
+datafile IDs, `key_findings` becomes result IDs that actually resolve to
+something, and a ledger entry drops from ~20 KB to a few hundred bytes. It also
+makes summarise-and-prune *safe*, which is the real prize — a recontextualising
+summary can cite `result:...` IDs instead of restating findings, because the
+detail is retrievable by query. Today a pruned summary loses information
+permanently, which is why nobody prunes.
+
+Replacing the truncation with a real summarise-and-prune is a separate change
+and should not be bundled here; it becomes worth doing once the database exists
+to hold what the summary points at.
+
+## Where it lives
+
+```
+scilink/campaign/          # schema, store, index, linker — no chat/orchestrator imports
+scilink/cli/campaign.py    # scilink campaign list / show / link / ingest
+scilink/server/campaign_api.py
+webui/src/components/CampaignPanel.tsx
+webui/src/components/NotebookPanel.tsx
+```
+
+`scilink/campaign/` stays free of session, chat and orchestrator imports, for
+the reason `scilink/live/` does: the campaign outlives any one session and
+should be readable without constructing an agent. `scilink campaign` follows
+`scilink instrument` / `kb` / `memory` as a CLI noun.
+
+Two conventions this must respect:
+
+- **Words live in Python.** "Campaign" and every status label go in
+  `scilink/ui/vocabulary.py` and are exported to `webui/src/vocabulary.ts` by
+  `scripts/gen_vocabulary.py`; `npm run check:vocabulary` enforces parity.
+  Editing the `.ts` file directly fails the check.
+- **A new human-feedback gate declares a `subject`**, never a console parser
+  (CLAUDE.md, "A human-feedback gate declares what is under review"). The
+  ingest clarification question is such a gate: it gets a subject built from
+  the candidate links, with the `fields` and `candidates` blocks.
+
+## Build order
+
+Backend first, per CLAUDE.md "Sequencing — hard features first, UI later".
+Each stage is independently useful and testable headless.
+
+1. **Schema, store, derived index.** `campaign.json` read/write under a lock,
+   SQLite projection, `scilink campaign show`. Backfill from an existing
+   session directory (`deliverables.json` + `analysis_results` +
+   `delegation_ledger`) so this campaign becomes the first test case rather
+   than a migration problem.
+2. **Linking and ingest.** The filename recogniser, the ingest agent, the
+   `needs_review` and open-questions trays, `notebook/` watched. Measured on
+   this campaign's 767 files, where the correct answers are known.
+3. **Agent surface.** `campaign_query` / `register` / `link` /
+   `open_questions` on all three orchestrators; `record_deliverable` extended
+   with `kind`, `sample_ids`, `experiment_id`, `derived_from`; `files_produced`
+   reduced to IDs. Plan approval registers planned samples and experiments.
+4. **Fix the derivation directory name** — use the record's `derived_from`
+   rather than restacking the source's name. Small, isolated, and it stops the
+   bleeding (`analysis_orchestrator_tools.py:2228`).
+5. **CLI and vocabulary.** `scilink campaign` fleshed out; session→campaign
+   wording through `vocabulary.py` with the old prefixes as legacy.
+6. **API and the web UI.** Status view first (see below), then the notebook
+   editor, then the schema browser. The notebook panel comes before the browser
+   because it is the only one of the three that lets a person *write* to the
+   campaign, which is what closes the ingest loop.
+
+## The UI: status before schema
+
+The headline view is **not** a database browser. A table browser answers
+"what's in the database"; the stated problem is that *progress gets lost or
+forgotten*, which needs a state view:
+
+- what is planned, running, done, abandoned — per experiment, against its
+  hypothesis
+- what is unlinked or `needs_review` and waiting on a person
+- what has data but no analysis, and what has analysis nobody has looked at
+- the campaign ID, large, because people need to transcribe it
+
+The samples/experiments/data/results browser is the second tab, and the lineage
+graph the third. Figures are shown from existing `datafile` rows of
+`kind: figure` keyed to their sample and experiment — the PNGs are already
+written, and surfacing them costs nothing.
+
+**The notebook is editable in the UI.** A panel that opens
+`notebook/<campaign>_Notebook.txt` for direct editing, saves through the
+existing session-scoped file routes, and shows the entries the ingest agent has
+read out of it beside the text. Two reasons it is worth building rather than
+leaving to a text editor: the notebook is an *ingest source*, so a person
+writing "repeated the Dy run at pH 5, plate 2" wants to see what that did to
+the database, and round-tripping through an external editor on a OneDrive path
+is exactly where edits get lost. Plain text stays the format — no rich text, no
+structured form; the parser tolerates prose and the human keeps writing prose.
+Appending from the UI must not rewrite what is already there (append-only
+below the cursor, full edit explicit), because this file is a lab record.
+
+## Deferred and declined
+
+- **Matplotlib / live plotting in the UI.** Deferred. Runs already emit
+  figures; showing existing ones keyed to sample and experiment delivers most
+  of the value at a fraction of the cost. Revisit once the schema is stable.
+- **A pipeline / DAG engine for data processing.** Declined. The flexible
+  drop-in story is served by "a processing step is a script plus a declared
+  input/output contract, registered as a `result` with `derived_from`" — the
+  per-run `scripts/` directories already hold the scripts. A DAG engine is a
+  large dependency that the reliability ladder (prose → code-in-markdown →
+  `TOOL_SPEC`) already covers from the other direction.
+- **SQLite as source of truth.** Declined above: not hand-curatable, not
+  diffable, not mergeable on OneDrive.
+- **A todo table.** Declined above: derivable, and a copy would drift.
+- **Renaming campaign directories to the human ID.** Declined: breaks the
+  absolute paths in `deliverables.json` for no gain over a metadata field.
+- **Replacing the delegation ledger.** Not in scope. It shrinks as a
+  consequence of stage 3; removing it is a separate decision.
+
+## Settled
+
+Decided 2026-12-04; recorded so these are not relitigated mid-build.
+
+1. **One `campaign.json`.** Not a file per record type. Simpler to reason
+   about and to lock; revisit only if a measured campaign makes it hurt.
+2. **One campaign per session, and other campaigns are read-only.** A session
+   holds exactly one campaign. Cross-campaign queries are supported and
+   valuable — "has anyone run Dy at pH 5" — but a session may only *write* to
+   its own: the lock protects a campaign from concurrent agents, and nothing
+   should let an analysis in one campaign mutate another's records. Read-only
+   cross-campaign access is a store-level concern, which is another reason
+   `scilink/campaign/` must be constructible without a session.
+3. **`abandoned` is a tag, and there is no ID-exhaustion problem.** Since
+   per-sample IDs are minted when samples exist and a plan mints only a batch,
+   an unexecuted plan leaves one `planned` batch to retire, not a drift of
+   orphan samples. `abandoned` is bookkeeping.
+4. **The agent lock is sufficient; multi-user is out of scope.** Two people in
+   one campaign on a shared lab server is explicitly not handled here, rather
+   than half-handled.
+
+## Open questions
+
+1. **Does the status view key open work to batches or to experiments?** An
+   experiment over a 24-well batch is one row or twenty-four depending on what
+   went wrong, and the answer probably differs between "what should I do next"
+   and "what failed". Worth deciding against a real screening run rather than
+   on paper.
+2. **What does ingest do with a file that spans batches?** A plate reader
+   export covers every well at once, so one `datafile` legitimately carries
+   many `sample_ids`. The schema allows it; whether the *processed* outputs
+   should be split per sample at ingest or stay one row with a per-sample
+   index is open, and the `.skax` exports in this campaign are the case to
+   measure it on.
