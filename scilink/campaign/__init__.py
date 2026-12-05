@@ -15,17 +15,22 @@ One campaign per session, and a session writes only its own. Reading another
 campaign is supported (``open_campaign(root, read_only=True)``); writing to
 one is not.
 
-Stages 1-3 of ``docs/proposals/campaign-layer.md``: the schema, the store, ID
+Stages 1-4 of ``docs/proposals/campaign-layer.md``: the schema, the store, ID
 minting, the index, the pluggable content readers, the ingest pass, the
-adoption of agent run records (``runs.py``) and the agent tool surface
-(``tools.py``). ``tools.register_on`` takes a tool registry and calls its
-``_register_tool`` — duck-typed on purpose, so the orchestrators import this
-package and it imports none of them. The web UI is a later stage.
+adoption of agent run records (``runs.py``), an approved plan's planned rows
+(``plans.py``) and the agent tool surface (``tools.py``).
+
+The package imports no orchestrator, and the three hooks into one are all
+shaped the same way: a function here takes what the caller already has (a
+``_register_tool`` bound method, a list of run records, a list of planned
+experiments), finds the campaign above the caller's directory, and returns
+None when there is none — so a session without a campaign behaves exactly as
+it did. The web UI is the last stage.
 """
 
 from __future__ import annotations
 
-from . import ids, index, ingest, readers, runs, schema, store, tools
+from . import ids, index, ingest, plans, readers, runs, schema, store, tools
 from .ingest import IngestBlocked, IngestPlan, Proposal
 from .schema import (BATCH, DATAFILE, EXPERIMENT, KINDS, RESULT, SAMPLE,
                      SchemaError, validate)
@@ -37,6 +42,6 @@ __all__ = [
     "Campaign", "CampaignError", "IngestBlocked", "IngestPlan", "Proposal",
     "ReadOnlyCampaign", "SchemaError",
     "campaign_path", "discover", "exists", "find_campaign", "ids", "index",
-    "ingest", "init", "open_campaign", "readers", "runs", "schema", "store",
-    "tools", "validate",
+    "ingest", "init", "open_campaign", "plans", "readers", "runs", "schema",
+    "store", "tools", "validate",
 ]

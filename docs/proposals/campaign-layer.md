@@ -1,16 +1,21 @@
 # Proposal: the campaign is a thing, not a folder
 
 Status: drafted 2026-12-04 on `feature-campaign-visualization`, revised with
-the decisions under "Settled". **Stages 1-3 are implemented** —
-`scilink/campaign/` (schema, store, ids, index, readers, ingest, runs, tools),
-`scilink campaign init/list/show/add/get/link/query/ingest/adopt/tables`, the
-five agent tools on all four orchestrators, and 114 tests across
-`tests/test_campaign_store.py`, `tests/test_campaign_ingest.py` and
-`tests/test_campaign_stage3.py` — each checked against the campaign below; see
-"What the schema check against the real campaign showed", "What ingest did to
-the real notebook folder" and "What adoption did to the agents' own outputs".
-Stages 4-6 are not started; two items of stage 3 are deliberately left to
-stage 4 and named at the end of its section.
+the decisions under "Settled". **Stages 1-4 are implemented** —
+`scilink/campaign/` (schema, store, ids, index, readers, ingest, runs, plans,
+tools), `scilink campaign
+init/list/show/add/get/link/query/ingest/adopt/tables`, the five agent tools
+on all four orchestrators, automatic adoption and planned-row registration on
+the orchestrators' own paths, and 143 tests across
+`tests/test_campaign_store.py`, `tests/test_campaign_ingest.py`,
+`tests/test_campaign_stage3.py` and `tests/test_campaign_stage4.py` — each
+stage checked against the campaign below; see "What the schema check against
+the real campaign showed", "What ingest did to the real notebook folder",
+"What adoption did to the agents' own outputs" and "What stage 4 did on a
+mirror of the real session". Stages 5 and 6 are not started. Two claims in
+the original draft were WRONG and are corrected in place where they were
+made, with what was measured instead: the stage-4 derive-directory fix (it
+was already on `main`) and `files_produced` becoming ids (it must not).
 The measurements below are from one real campaign
 (`meta_session_20261012_151701`, aqueous phosphate lanthanide separations
 screening: 20 delegations, 29 analysis result directories, 767 files, 107 MB,
@@ -373,13 +378,28 @@ Worth stating because it narrows the work:
   `chat_history.json` here is 753 KB.
 - **The ledger is where the waste is**, per the table above.
 
-The campaign layer addresses the third directly: `files_produced` becomes
-datafile IDs, `key_findings` becomes result IDs that actually resolve to
-something, and a ledger entry drops from ~20 KB to a few hundred bytes. It also
-makes summarise-and-prune *safe*, which is the real prize — a recontextualising
-summary can cite `result:...` IDs instead of restating findings, because the
-detail is retrievable by query. Today a pruned summary loses information
-permanently, which is why nobody prunes.
+The campaign layer addresses the third directly. **Corrected at stage 4,
+where this was measured and built:** the saving is in the PROMPT, not on
+disk, and `files_produced` keeps its paths. Replacing them with ids was the
+original plan and is wrong — some thirty readers take those paths (the
+fan-out's figure panel picks images out of the list by suffix, telemetry
+counts them, the UI links them), and an id is not a path. So the ledger entry
+still carries every path, and what shortens is the delegation summary the
+meta LLM reads: the dozen most readable files, the total count, the campaign
+row ids, and one sentence telling the model to ask `campaign_find` for the
+rest.
+
+Measured over the campaign's own 20 delegations (664 paths, 137,868 bytes of
+`files_produced` in a 407 KB checkpoint — a third of the ledger): the
+LLM-facing file block goes **137,868 → 41,702 bytes**, 11 of the 20
+delegations pruned, the largest single block 48,574 bytes before. The
+remaining 42 KB is mostly the ids themselves, counted here at the worst case
+of one per file.
+
+It also makes summarise-and-prune *safe*, which is the real prize — a
+recontextualising summary can cite `result:...` IDs instead of restating
+findings, because the detail is retrievable by query. Today a pruned summary
+loses information permanently, which is why nobody prunes.
 
 Replacing the truncation with a real summarise-and-prune is a separate change
 and should not be bundled here; it becomes worth doing once the database exists
@@ -438,12 +458,34 @@ Each stage is independently useful and testable headless.
    measured below. The open-questions tray is read through `campaign_overview`
    and queried through `campaign_find` rather than being a tool of its own —
    a count plus one SELECT, where a sixth tool would have been a fixed view.
-   `files_produced` → IDs and plan-approval registration are stage 4: both
-   change a documented `run_task` field or touch the approved-plan machinery,
-   which is a different review surface from this one.
-4. **Fix the derivation directory name** — use the record's `derived_from`
-   rather than restacking the source's name. Small, isolated, and it stops the
-   bleeding (`analysis_orchestrator_tools.py:2228`).
+   `files_produced` → IDs and plan-approval registration were left to stage
+   4, where both landed — the first in a different form than planned, for the
+   reason recorded under "What this does for context budget".
+4. **Automatic adoption, planned rows, and a shorter prompt.** Done; measured
+   below.
+
+   The item this stage originally held — "fix the derivation directory name,
+   it stacks a `derive_` prefix per link" — **was already fixed on `main`**
+   before this proposal was written (`_derive_source_name`, #830 / f915f9c5,
+   2026-11-17). The observation came from the measured campaign's folder
+   names, not from the code: its stacked folders were written by runs on an
+   older installed copy, the newest on 2026-12-02. Nothing was changed here,
+   and the stale line is left recorded rather than quietly deleted — reading
+   a defect off artifacts instead of the source is the mistake worth
+   remembering.
+
+   What stage 4 does instead:
+   - **Adoption happens on its own.** `run_task` registers its new run
+     records in the session's campaign and returns their ids as
+     `campaign_records`. `scilink campaign adopt` stays for a session that
+     predates the campaign.
+   - **An approved plan leaves rows with nothing run yet**
+     (`_stamp_human_review` → `campaign/plans.py`), keyed on (title,
+     iteration) so a refined plan adds only what it introduced. Experiments
+     only: a plan on paper does not yet know which samples were prepared
+     together, and minting a batch would record provenance nobody observed.
+   - **The delegation summary cites ids instead of paths** (see "What this
+     does for context budget", corrected there).
 5. **CLI and vocabulary.** `scilink campaign` fleshed out; session→campaign
    wording through `vocabulary.py` with the old prefixes as legacy.
 6. **API and the web UI.** Status view first (see below), then the notebook
@@ -579,6 +621,40 @@ aggregations.
 verbatim. Nothing in the campaign layer judges an analysis; the layer records
 who said what, which is also why `script` is on the row — a number a reviewer
 doubts leads back to the file and then to the code that wrote it.
+
+## What stage 4 did on a mirror of the real session
+
+The stage-3 numbers came from pointing the CLI at a session from outside it.
+Stage 4's hooks resolve the campaign by walking UP from the caller's own
+directory, so they were run on a faithful mirror of the layout — the campaign
+at the session root, the inbox and the 29 run records real, the 74 products as
+empty stubs at their own paths (adoption reads records, never product bytes):
+
+```
+adopt_into_session(<session>/analysis, records)
+  -> 15 runs, 74 results, 74 ids, 0.3 s
+register_planned(<session>/planning, plan_experiments(current_plan), iteration=2)
+  -> 1 planned row
+  21 batches  1091 samples  22 experiments  27 datafiles  74 results
+  open questions: 1 planned, 0 unplaced, 0 needs_review
+```
+
+**Paths are relative now, and that is the difference the layout makes.** Run
+from outside, every product path stayed absolute; with the campaign at the
+session root they are `analysis/results/<run>/<file>` — the form that
+survives the folder being moved or synced, which is what a campaign on
+OneDrive needs.
+
+**The one planned row is the feature working and the gap showing.** The
+campaign's real plan (iteration 2, approved 2026-10-15) carries one
+experiment with a hypothesis, and it lands as the single open question:
+*Nd(III)-DBP Plate 1 … | iteration 2*. It is also not linked to any of the
+21 `done` experiments ingest built from the data — and that plan WAS
+executed. Nothing in this stage closes that: a planned row and the runs that
+answered it are connected by `campaign_link`, by a person or by an agent that
+proposes the match. Proposing it is a model's judgement about whether a
+measurement answers a hypothesis, which is a reasonable next step and not a
+deterministic one, so it is not smuggled in here.
 
 ## The UI: status before schema
 

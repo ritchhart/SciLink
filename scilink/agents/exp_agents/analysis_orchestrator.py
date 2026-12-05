@@ -1540,6 +1540,11 @@ class AnalysisOrchestratorAgent:
                 "warnings": List[str],
             }
 
+        plus ``campaign_records``: List[str] — the campaign row ids this task's
+        products were registered as, present ONLY when the session has a
+        campaign. ``files_produced`` keeps its paths either way; the ids are
+        what a caller cites in place of carrying every path.
+
         Mirrors SimulationOrchestratorAgent.run_task — see CLAUDE.md
         "Two surfaces, one agent".
 
@@ -1761,6 +1766,20 @@ class AnalysisOrchestratorAgent:
                 if sid not in staged_solutions:
                     staged_solutions.append(sid)
 
+        # What this task produced, as campaign rows. Each run record says what
+        # it read and what it wrote, so the products are placed through the
+        # lineage rather than guessed at from their paths; a session with no
+        # campaign gets no field (see scilink/campaign/runs.py). This is what
+        # lets a caller cite `result:XXXXXXXX` instead of carrying hundreds of
+        # absolute paths through the ledger and the prompt.
+        campaign_records: List[str] = []
+        try:
+            from ...campaign import runs as _campaign_runs
+            _adopted = _campaign_runs.adopt_into_session(self.base_dir, new_analyses)
+            campaign_records = list((_adopted or {}).get("ids") or [])
+        except Exception as _exc:  # noqa: BLE001 - bookkeeping never fails a run
+            logging.warning(f"Campaign adoption skipped: {_exc}")
+
         result = {
             "status": status,
             "task": task,
@@ -1809,6 +1828,8 @@ class AnalysisOrchestratorAgent:
         # status says the task ran; this says whether what it produced was
         # verified — one field, so a caller need not walk the rows.
         result["verification"] = verification_summary(result["analyses"])
+        if campaign_records:
+            result["campaign_records"] = campaign_records
         if _depth:
             result["depth"] = _depth
         if error_msg:

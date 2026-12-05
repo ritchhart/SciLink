@@ -106,6 +106,11 @@ FIELDS: Dict[str, Tuple[Tuple[str, Any, bool], ...]] = {
     ),
     EXPERIMENT: _COMMON + (
         ("title", str, True),
+        # What the experiment is meant to settle. Plan mode's rule is that
+        # without a hypothesis there is nothing to measure and so no
+        # experiment, which makes this the field that keeps a planned row
+        # readable a month after the plan was approved.
+        ("hypothesis", str, False),
         ("sample_ids", list, False),
         ("protocol_ref", str, False),
         ("plan_iteration", int, False),

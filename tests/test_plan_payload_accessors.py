@@ -177,7 +177,10 @@ _SCHEMA_READERS = {
     "html_generator.py": 2,
     "instruct.py": 3,
     "orchestrator_tools.py": 14,
-    "parser_utils.py": 13,     # the accessors themselves live here
+    # the accessors themselves live here; +1 for plan_experiments, the
+    # companion of plan_directions, added so the campaign layer can register
+    # an approved plan's experiments without reading the payload itself
+    "parser_utils.py": 14,
     "planning_agent.py": 23,
     "planning_rag.py": 14,
     "user_interface.py": 2,

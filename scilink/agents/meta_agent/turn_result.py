@@ -27,6 +27,49 @@ def _unique(items) -> List[Any]:
     return out
 
 
+#: Paths kept in the LLM-facing delegation summary once the campaign can
+#: answer for the rest. Measured: one delegation of the campaign the proposal
+#: measures carried 226 absolute paths, ~20 KB of one prompt, and the meta
+#: never used more than a handful of them.
+FILES_IN_SUMMARY = 12
+
+#: What a person (or the meta, deciding what to show) actually opens. These
+#: are kept first when the list is shortened, so truncation cannot drop the
+#: one figure in favour of forty intermediates.
+_LOOKED_AT = (".png", ".jpg", ".jpeg", ".svg", ".pdf", ".md", ".html",
+              ".csv", ".tsv", ".xlsx")
+
+
+def campaign_backed_files(summary: Dict[str, Any], result: Dict[str, Any]) -> None:
+    """Shorten the summary's file list when the campaign can answer for it.
+
+    Edits ``summary`` in place. Does nothing unless the child reported
+    ``campaign_records`` — without a campaign there is nothing to look the
+    rest up in, so the full list stays, exactly as before.
+
+    The LEDGER entry keeps every path (``_close_delegation``): this is only
+    what the meta LLM reads, where a hundred paths cost a prompt and buy
+    nothing the ids do not. The kept ones are the files somebody opens.
+    """
+    records = [str(r) for r in (result.get("campaign_records") or []) if r]
+    files = list(summary.get("files_produced") or [])
+    if not records or len(files) <= FILES_IN_SUMMARY:
+        if records:
+            summary["campaign_records"] = records[:FILES_IN_SUMMARY]
+        return
+    looked_at = [f for f in files if str(f).lower().endswith(_LOOKED_AT)]
+    rest = [f for f in files if f not in looked_at]
+    summary["files_produced"] = (looked_at + rest)[:FILES_IN_SUMMARY]
+    summary["files_produced_total"] = len(files)
+    summary["campaign_records"] = records[:FILES_IN_SUMMARY]
+    summary["files_note"] = (
+        f"{len(files)} files were produced; the {FILES_IN_SUMMARY} most "
+        "readable are listed. Every one is a row in this session's campaign "
+        "— ask campaign_find for the rest (e.g. SELECT path, kind, title "
+        "FROM results WHERE analysis_id = '...') rather than asking for the "
+        "list again.")
+
+
 def turn_status(reply: str, entries: List[Dict[str, Any]], *, chat_error=None,
                 hit_iteration_cap: bool = False) -> str:
     """``success`` · ``partial`` · ``error`` for one meta turn.

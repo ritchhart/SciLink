@@ -451,6 +451,22 @@ def plan_directions(plan: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return []
 
 
+def plan_experiments(plan: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Every lab experiment in an experiment plan, in the author's order.
+
+    Returns [] for a portfolio: a direction has nothing to measure yet, so it
+    is not an experiment (CLAUDE.md, "Plan mode produces three kinds of
+    thing, not one"). The companion of ``plan_directions`` — a consumer that
+    wants one of the two shapes asks for it here and never reads the payload
+    itself, which is what the reader ratchet in
+    ``tests/test_plan_payload_accessors.py`` is for.
+    """
+    if not isinstance(plan, dict) or plan_is_portfolio(plan):
+        return []
+    return [e for e in (plan.get("proposed_experiments") or [])
+            if isinstance(e, dict)]
+
+
 def portfolio_to_experiment_shim(plan: Dict[str, Any]) -> Dict[str, Any]:
     """Give a portfolio the minimal experiment shape its legacy readers need.
 

@@ -1907,6 +1907,36 @@ class PlanningAgent(BaseAgent):
                 and hist[-1].get("iteration") == plan.get("iteration")):
             hist[-1]["human_review"] = dict(review)
         self.state["current_plan"] = plan
+        self._register_planned_experiments(plan)
+
+    def _register_planned_experiments(self, plan: Dict[str, Any]) -> None:
+        """An approved plan leaves `planned` rows in the session's campaign.
+
+        A plan the human approved and nobody ran is the plainest case of the
+        progress this campaign layer exists to stop losing, and
+        `open_questions()["planned"]` is the query that surfaces it. Keyed on
+        (title, iteration), so re-approving a refined plan adds only what that
+        iteration introduced; no samples and no batch are minted, because an
+        approved plan does not yet know which samples were prepared together.
+
+        Bookkeeping beside a settled plan: it never raises and never unsettles
+        the approval that just happened.
+        """
+        try:
+            from ...campaign import plans as campaign_plans
+            from .parser_utils import plan_experiments
+            entries = [{"title": exp.get("experiment_name"),
+                        "hypothesis": exp.get("hypothesis")}
+                       for exp in plan_experiments(plan)]
+            if not entries:
+                return
+            written = campaign_plans.register_planned(
+                self.output_dir, entries, iteration=plan.get("iteration"))
+            if written and written.get("ids"):
+                print(f"  📋 {len(written['ids'])} planned experiment(s) "
+                      "recorded in the campaign.")
+        except Exception as exc:  # noqa: BLE001 - never unsettle an approval
+            logging.warning(f"Planned experiments not recorded: {exc}")
 
     def _auto_repair_blocking(self,
                               res: Dict[str, Any],

@@ -1873,6 +1873,10 @@ class MetaOrchestratorAgent:
                 "summary": result.get("summary", ""),
                 "key_findings": result.get("key_findings", []),
                 "files_produced": result.get("files_produced", []),
+                # The campaign rows this delegation's products were registered
+                # as, when the session has a campaign: what a later delegation
+                # cites, and what makes the path list above prunable.
+                "campaign_records": result.get("campaign_records", []),
                 "feature_tables": result.get("feature_tables", []),
                 "feature_tables_schema": result.get("feature_tables_schema", []),
                 "staged_solutions": result.get("staged_solutions", []),
@@ -1912,6 +1916,11 @@ class MetaOrchestratorAgent:
         }
         if result.get("error"):
             summary["error"] = result["error"]
+        # A child that registered its products in the campaign makes the full
+        # path list redundant here: the ids are citable and campaign_find
+        # answers for the rest. The ledger keeps every path regardless.
+        from .turn_result import campaign_backed_files
+        campaign_backed_files(summary, result)
         # Guardrail against the "empty-but-successful" state: a child can report
         # status="success" yet return no extractable findings (e.g. a synthesis
         # parse failure left detailed_analysis/scientific_claims blank). Left

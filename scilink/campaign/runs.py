@@ -140,6 +140,9 @@ def adopt(campaign: Campaign, records: Iterable[Dict[str, Any]], *,
     report: Dict[str, Any] = {
         "runs": len(runs), "adopted": 0, "results": 0, "skipped_existing": 0,
         "skipped_failed": 0, "unresolved_inputs": [], "no_products": [],
+        # The rows this call wrote, in order — what a caller cites instead of
+        # a list of paths.
+        "ids": [],
     }
     if not runs:
         return report
@@ -208,9 +211,35 @@ def adopt(campaign: Campaign, records: Iterable[Dict[str, Any]], *,
             by_outdir.setdefault(outdir, []).extend(minted)
         report["adopted"] += 1
         report["results"] += len(minted)
+        report["ids"].extend(minted)
 
     report["unresolved_inputs"] = sorted(set(report["unresolved_inputs"]))[:20]
     return report
+
+
+def adopt_into_session(base_dir: Any, records: Iterable[Dict[str, Any]],
+                       **kwargs: Any) -> Optional[Dict[str, Any]]:
+    """Adopt a run's records into the campaign this session serves.
+
+    Returns the report, or None when the session has no campaign — which is
+    how a run in a plain session stays exactly as it was. Never raises: a run
+    has already done its work when this is called, so a campaign that refuses
+    the rows is a logged warning, not a failed analysis.
+
+    This is the hook that makes adoption automatic. ``scilink campaign adopt``
+    remains for a session that predates the campaign, or one whose rows were
+    cleared.
+    """
+    try:
+        from .store import find_campaign, open_campaign
+        root = find_campaign(base_dir)
+        if root is None:
+            return None
+        return adopt(open_campaign(root), records, **kwargs)
+    except Exception as exc:                            # noqa: BLE001
+        logger.warning("Run records not adopted into the campaign at %s: %s",
+                       base_dir, exc)
+        return None
 
 
 # ── what the campaign already holds ───────────────────────────────────────
