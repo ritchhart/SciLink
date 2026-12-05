@@ -27,6 +27,99 @@ export const VOCAB = {
     "writing_code_attempt": "Writing analysis code (attempt {n})…",
     "writing_response": "Writing response…"
   },
+  "campaign": {
+    "blurb": "The samples, the experiments run on them, their data and the results derived from it — beside the session as plain text",
+    "emoji": "🗂️",
+    "folders": {
+      "inbox": {
+        "blurb": "Drop measured files here to ingest them",
+        "title": "Inbox"
+      },
+      "outputs": {
+        "blurb": "Finished figures, reports and tables",
+        "title": "Outputs"
+      }
+    },
+    "kinds": {
+      "batch": {
+        "blurb": "Samples made or received together — the provenance a later result cannot reconstruct on its own",
+        "emoji": "🧺",
+        "many": "Batches",
+        "one": "Batch"
+      },
+      "datafile": {
+        "blurb": "A measured file, placed on the sample it measures",
+        "emoji": "📄",
+        "many": "Data files",
+        "one": "Data file"
+      },
+      "experiment": {
+        "blurb": "What was done, to which samples",
+        "emoji": "🔬",
+        "many": "Experiments",
+        "one": "Experiment"
+      },
+      "result": {
+        "blurb": "Something derived from the data: a figure, a table, a report",
+        "emoji": "📈",
+        "many": "Results",
+        "one": "Result"
+      },
+      "sample": {
+        "blurb": "One thing an experiment can be run on",
+        "emoji": "🧫",
+        "many": "Samples",
+        "one": "Sample"
+      }
+    },
+    "name": "Campaign",
+    "no_campaign": "This session has no campaign. `scilink campaign init <id>` creates one here.",
+    "notebook": {
+      "blurb": "What happened, in your own words",
+      "empty": "Nothing written yet.",
+      "placeholder": "What did you do today, and what did you see?",
+      "save": "Save notebook",
+      "saved": "Saved",
+      "title": "Lab notebook",
+      "truncated": "Showing the first part of a long notebook."
+    },
+    "query": {
+      "blurb": "One SELECT over the campaign's tables",
+      "no_rows": "No rows.",
+      "placeholder": "SELECT * FROM samples LIMIT 20",
+      "title": "Query",
+      "unavailable": "The index could not be built, so queries are off."
+    },
+    "questions_empty": "Nothing is waiting on you.",
+    "statuses": {
+      "abandoned": "abandoned",
+      "consumed": "consumed",
+      "done": "done",
+      "planned": "planned",
+      "prepared": "prepared",
+      "running": "running"
+    },
+    "trays": {
+      "needs_review": {
+        "empty": "Nothing is waiting to be checked.",
+        "many": "records an agent was unsure about",
+        "one": "record an agent was unsure about",
+        "title": "Needs review"
+      },
+      "planned": {
+        "empty": "Nothing is planned and waiting.",
+        "many": "planned batches and experiments with nothing run",
+        "one": "planned batch or experiment with nothing run",
+        "title": "Planned, not run"
+      },
+      "unplaced": {
+        "empty": "Every data file is placed.",
+        "many": "data files with no sample or experiment",
+        "one": "data file with no sample or experiment",
+        "title": "Unplaced data"
+      }
+    }
+  },
   "consent_text": "I understand that the agents will execute generated Python code on this machine",
   "coordinator_mark": "⁤",
   "cost_words": {
@@ -69,10 +162,12 @@ export const VOCAB = {
       "emoji": "🔬",
       "key": "analyze",
       "label": "Analyze",
-      "legacy_prefixes": [],
+      "legacy_prefixes": [
+        "analysis_session"
+      ],
       "name": "Analyze",
       "placeholder": "Message the analysis agent...",
-      "session_prefix": "analysis_session",
+      "session_prefix": "analysis_campaign",
       "stop_message": "Analysis stopped by user."
     },
     "meta": {
@@ -85,10 +180,12 @@ export const VOCAB = {
       "emoji": "🎛️",
       "key": "meta",
       "label": "🧪 📋 ⚛️",
-      "legacy_prefixes": [],
+      "legacy_prefixes": [
+        "meta_session"
+      ],
       "name": "Mission Control",
       "placeholder": "Message mission control...",
-      "session_prefix": "meta_session",
+      "session_prefix": "meta_campaign",
       "stop_message": "Analysis stopped by user."
     },
     "plan": {
@@ -103,11 +200,12 @@ export const VOCAB = {
       "key": "plan",
       "label": "Plan",
       "legacy_prefixes": [
+        "planning_session",
         "campaign_session"
       ],
       "name": "Plan",
       "placeholder": "Message the planning agent...",
-      "session_prefix": "planning_session",
+      "session_prefix": "planning_campaign",
       "stop_message": "Planning stopped by user."
     },
     "simulate": {
@@ -122,11 +220,12 @@ export const VOCAB = {
       "key": "simulate",
       "label": "Simulate",
       "legacy_prefixes": [
+        "simulation_session",
         "simulate_session"
       ],
       "name": "Simulate",
       "placeholder": "Message the simulation agent...",
-      "session_prefix": "simulation_session",
+      "session_prefix": "simulation_campaign",
       "stop_message": "Simulation stopped by user."
     }
   },

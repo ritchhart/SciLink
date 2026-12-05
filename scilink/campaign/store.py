@@ -34,8 +34,24 @@ from ..utils.file_lock import path_lock
 from . import ids, schema
 
 CAMPAIGN_FILE = "campaign.json"
+
+#: The ingest INBOX: a folder a person drops measured files into.
 NOTEBOOK_DIR = "notebook"
+
+#: The narrative a person WRITES — the lab notebook as prose, beside the
+#: document rather than inside the inbox. The two are easy to confuse and are
+#: deliberately different things: ``notebook/`` holds data waiting to be
+#: ingested, ``notebook.md`` holds what the person has to say about it. A
+#: narrative file that arrives in the inbox is classified as one by ingest and
+#: recorded in ``notebook_paths``; this is the one the UI's editor writes.
+NOTEBOOK_FILE = "notebook.md"
+
 OUTPUTS_DIR = "outputs"
+
+#: Refused above this size. A notebook is prose a person types; a multi-
+#: megabyte one is a file that landed here by mistake, and the editor must not
+#: try to load it into a browser.
+MAX_NOTEBOOK_BYTES = 2 * 1024 * 1024
 
 
 class CampaignError(RuntimeError):
@@ -73,6 +89,35 @@ def init(root: Any, campaign_id: str, title: str = "", objective: str = "") -> "
     (root / OUTPUTS_DIR).mkdir(exist_ok=True)
     _write_atomic(path, doc)
     return Campaign(root)
+
+
+def ensure_campaign(root: Any, *, campaign_id: str = "", title: str = "",
+                    objective: str = "") -> Optional["Campaign"]:
+    """Make ``root`` a campaign if it is not one already. Never raises.
+
+    This is what a session calls as it is created, and it is why the
+    surfaces may say "campaign" at all: a session directory with no
+    ``campaign.json`` would make a Campaign tab a promise about nothing.
+    Idempotent, so a restored session calls it as safely as a new one.
+
+    The id defaults to the directory's own name folded onto the id
+    alphabet — a session folder is already dated and mode-stamped, which
+    is a usable transcribable id. A person renames it with
+    ``set_meta(title=...)``; the id itself stays as minted, because
+    records elsewhere cite it.
+
+    Returns the campaign, or None when one could not be created — a
+    read-only folder, say. Creating a campaign is bookkeeping and must
+    never be the reason a session fails to start.
+    """
+    try:
+        root = Path(root).expanduser().resolve()
+        if exists(root):
+            return Campaign(root)
+        return init(root, ids.as_campaign_id(campaign_id or root.name),
+                    title=title, objective=objective)
+    except Exception:                                   # noqa: BLE001
+        return None
 
 
 def open_campaign(root: Any, *, read_only: bool = False) -> "Campaign":
@@ -295,6 +340,67 @@ class Campaign:
             self._save(doc)
             return doc
 
+    # ── the written notebook ──────────────────────────────────────────────
+
+    @property
+    def notebook_path(self) -> Path:
+        """Where the campaign's own narrative lives (it need not exist)."""
+        return self.root / NOTEBOOK_FILE
+
+    def read_notebook(self) -> Dict[str, Any]:
+        """The narrative, as the editor's surfaces need it.
+
+        Never raises for a missing file: a campaign with nothing written yet
+        is the normal starting state, and the editor opens on empty text.
+        """
+        path = self.notebook_path
+        out: Dict[str, Any] = {"path": str(path), "exists": path.is_file(),
+                               "text": "", "bytes": 0, "updated": None,
+                               "truncated": False}
+        if not out["exists"]:
+            return out
+        try:
+            stat = path.stat()
+            out["bytes"] = stat.st_size
+            out["updated"] = datetime.fromtimestamp(stat.st_mtime).isoformat(
+                timespec="seconds")
+            if stat.st_size > MAX_NOTEBOOK_BYTES:
+                out["truncated"] = True
+                with path.open("r", encoding="utf-8", errors="replace") as fh:
+                    out["text"] = fh.read(MAX_NOTEBOOK_BYTES)
+            else:
+                out["text"] = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            raise CampaignError(f"Cannot read {path}: {exc}") from exc
+        return out
+
+    def write_notebook(self, text: str, *, append: bool = False) -> Dict[str, Any]:
+        """Replace (or extend) the narrative. Returns it as ``read_notebook``.
+
+        Written atomically through the same rename the document uses, so an
+        editor that saves while something reads never shows half a file. A
+        person's prose is not validated — the only refusal is on size, and
+        ``append`` exists because adding today's entry should not require
+        sending back everything written before it.
+        """
+        self._refuse_if_read_only("write the notebook of")
+        body = text if isinstance(text, str) else str(text)
+        path = self.notebook_path
+        if append and path.is_file():
+            try:
+                existing = path.read_text(encoding="utf-8", errors="replace")
+            except OSError as exc:
+                raise CampaignError(f"Cannot read {path}: {exc}") from exc
+            body = existing + ("" if existing.endswith("\n") else "\n") + body
+        if len(body.encode("utf-8")) > MAX_NOTEBOOK_BYTES:
+            raise CampaignError(
+                f"The notebook would be over {MAX_NOTEBOOK_BYTES // 1024} KB. "
+                "It is meant to be prose a person writes; move bulk content "
+                f"into a file under {NOTEBOOK_DIR}/ and let ingest record it.")
+        with path_lock(path, label=f"notebook {self.root.name}"):
+            _write_text_atomic(path, body)
+        return self.read_notebook()
+
     # ── open questions ────────────────────────────────────────────────────
 
     def open_questions(self) -> Dict[str, List[Dict[str, Any]]]:
@@ -341,6 +447,21 @@ class Campaign:
             except OSError:
                 pass            # a missing backup must never fail a write
         _write_atomic(self.path, doc)
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    """Same rename as the document's, for a file that is prose not JSON."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".notebook-", suffix=".md")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def _write_atomic(path: Path, doc: Dict[str, Any]) -> None:

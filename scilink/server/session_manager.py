@@ -348,6 +348,16 @@ class SessionManager:
         session_dir = (self.session_root / f"{prefix}_{ts}").resolve()
         session_dir.mkdir(parents=True, exist_ok=True)
 
+        # The session's campaign, created before the agents are: the plan
+        # gate's planned rows and run_task's adoption both look for
+        # campaign.json above their own directory, so it has to exist first.
+        # Bookkeeping — a campaign that cannot be created is not fatal.
+        try:
+            from scilink.campaign import ensure_campaign
+            ensure_campaign(session_dir)
+        except Exception:                               # noqa: BLE001
+            pass
+
         # Sandbox consent is validated at the endpoint; mirror the Streamlit
         # auto-approval here (sidebar.py:848).
         import scilink.executors as executors

@@ -31,8 +31,19 @@ def test_mode_records_are_complete():
         assert m["autonomy_options"][-1] == "autonomous"
 
 
+def test_a_new_session_directory_is_a_campaign_and_the_old_name_still_resumes():
+    """The rename is the only reason the surfaces may say "campaign": a new
+    folder is one (``campaign.ensure_campaign`` writes into it), and every
+    folder made under the old spelling stays listed for resume."""
+    for key, m in vocabulary.MODES.items():
+        assert m["session_prefix"].endswith("_campaign"), key
+        legacy = vocabulary.session_prefixes(key)[1:]
+        assert m["session_prefix"].replace("_campaign", "_session") in legacy, key
+
+
 def test_helpers():
-    assert vocabulary.session_prefixes("plan") == ["planning_session", "campaign_session"]
+    assert vocabulary.session_prefixes("plan") == [
+        "planning_campaign", "planning_session", "campaign_session"]
     assert vocabulary.stop_message("plan") == "Planning stopped by user."
     assert vocabulary.stop_message("nonsense") == "Analysis stopped by user."
     assert vocabulary.autonomy_options("meta") == ["autopilot", "autonomous"]

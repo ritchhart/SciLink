@@ -8,17 +8,29 @@ and diffed without the app.
 
     scilink campaign init <id> [--title T] [--objective O]
     scilink campaign list [--root DIR]        # campaigns under a directory
-    scilink campaign show [--root DIR]        # counts, open questions
+    scilink campaign show                     # where the campaign stands
+    scilink campaign questions                # what is waiting on you
+    scilink campaign browse <kind> [--limit N] [--offset N]
+    scilink campaign get <record id>          # a record and what is attached
+    scilink campaign notebook [--set FILE|-] [--append]
+    scilink campaign set [--title T] [--objective O] [--status S]
     scilink campaign add <kind> --label L     # a batch, sample, experiment, ...
-    scilink campaign get <record id>
     scilink campaign link <record id> <other id> --field sample_ids
     scilink campaign ingest [--apply]         # read notebook/, propose links
     scilink campaign adopt [--apply]          # agent outputs, from run records
     scilink campaign query "SELECT ..."       # one SELECT over the index
     scilink campaign tables                   # what a query may refer to
 
-``--root`` defaults to the working directory. A campaign id is meant to be
-transcribable into a paper notebook: ``CdSeNPs_ElectrodeFabrication_122526``.
+``--root`` defaults to the working directory, and the campaign is looked for
+at or ABOVE it, so this works from inside a session's ``analysis/`` as well as
+from the session root. A campaign id is meant to be transcribable into a paper
+notebook: ``CdSeNPs_ElectrodeFabrication_122526``.
+
+Every read command takes ``--json`` and prints the same dict the web UI is
+served (``scilink/campaign/views.py``). That is deliberate: the UI is the
+primary surface, so the terminal shows a rendering of the view rather than a
+second answer computed its own way, and a view that is wrong is wrong in both
+places at once.
 """
 
 import argparse
@@ -26,46 +38,231 @@ import json
 import sys
 from pathlib import Path
 
+from scilink.ui import vocabulary as V
+
+#: Rows a table prints before it says how many more there are.
+SHOWN = 10
+
 
 def _open(root, *, read_only=False):
-    from scilink.campaign import open_campaign
-    return open_campaign(root or Path.cwd(), read_only=read_only)
+    """The campaign at or above ``root`` — a child directory's is its session's."""
+    from scilink.campaign import CampaignError, find_campaign, open_campaign
+    start = Path(root) if root else Path.cwd()
+    found = find_campaign(start)
+    if found is None:
+        raise CampaignError(
+            f"No campaign at or above {start.resolve()}.\n"
+            f"   {V.CAMPAIGN['no_campaign']}")
+    return open_campaign(found, read_only=read_only)
 
 
-def _print_counts(camp) -> None:
-    from scilink.campaign import schema
-    doc = camp.document()
-    print(f"{doc.get('id')}  —  {doc.get('title') or 'untitled'}")
-    if doc.get("objective"):
-        print(f"  objective: {doc['objective']}")
-    print(f"  status: {doc.get('status') or 'active'}   root: {camp.root}")
-    counts = camp.counts()
-    print("  " + "   ".join(f"{schema.TABLE[k]} {counts[k]}" for k in schema.KINDS))
+def _emit(view, as_json: bool) -> bool:
+    """Print the view as JSON when asked. True when that was the whole job."""
+    if as_json:
+        print(json.dumps(view, indent=2, default=str))
+        return True
+    return False
 
 
-def _print_open_questions(camp) -> None:
-    q = camp.open_questions()
-    total = sum(len(v) for v in q.values())
-    if not total:
-        print("\nNothing is waiting on you.")
+def _clip(text, width: int) -> str:
+    text = "" if text is None else str(text)
+    return text if len(text) <= width else text[:width - 1] + "…"
+
+
+# ── show ──────────────────────────────────────────────────────────────────
+
+def _show(camp, args) -> int:
+    from scilink.campaign import views
+
+    view = views.status_view(camp)
+    if _emit(view, args.json):
+        return 0
+
+    print(f"{V.CAMPAIGN['emoji']}  {view['id']}  —  {view['title']}")
+    if view["objective"]:
+        print(f"   objective: {_clip(view['objective'], 90)}")
+    print(f"   status: {view['status']}   root: {view['root']}")
+
+    print()
+    for kind in ("batch", "sample", "experiment", "datafile", "result"):
+        words = V.record_kind(kind)
+        count = view["counts"][kind]
+        line = f"   {words['emoji']} {words['many']:<12} {count:>6}"
+        progress = view["progress"].get(kind)
+        if progress and count:
+            line += "   " + ", ".join(
+                f"{n} {V.CAMPAIGN['statuses'].get(s, s)}"
+                for s, n in sorted(progress["by_status"].items()))
+        print(line)
+
+    _print_questions_summary(view["open_questions"])
+
+    if view["recent_results"]:
+        print(f"\n   Most recent {V.record_kind('result')['many'].lower()}:")
+        for r in view["recent_results"]:
+            print(f"      {r['id']}  {r['kind']:<8} {_clip(r['title'], 58)}")
+
+    notebook = view["notebook"]
+    words = V.CAMPAIGN["notebook"]
+    print(f"\n   {words['title']}: " + (
+        f"{notebook['lines']} line(s), last written {notebook['updated']}"
+        if notebook["exists"] else words["empty"]))
+    for key, folder in view["folders"].items():
+        print(f"   {V.CAMPAIGN['folders'][key]['title']:<8} "
+              f"{folder['files']:>5} file(s)   {folder['name']}/")
+    return 0
+
+
+def _print_questions_summary(counts) -> None:
+    if not counts["total"]:
+        print(f"\n   {V.CAMPAIGN['questions_empty']}")
         return
-    print(f"\nOpen questions ({total}):")
-    if q["unplaced"]:
-        print(f"  {len(q['unplaced'])} data file(s) with no sample or experiment")
-        for r in q["unplaced"][:5]:
-            print(f"      {r.get('id')}  {Path(str(r.get('path'))).name}")
-    if q["needs_review"]:
-        print(f"  {len(q['needs_review'])} record(s) an agent was unsure about")
-        for r in q["needs_review"][:5]:
-            print(f"      {r.get('id')}  [{r.get('_kind')}] "
-                  f"{r.get('label') or r.get('title') or r.get('path')}"
-                  f"{'  — ' + r['review_note'] if r.get('review_note') else ''}")
-    if q["planned"]:
-        print(f"  {len(q['planned'])} planned batch(es)/experiment(s) with nothing run")
-        for r in q["planned"][:5]:
-            print(f"      {r.get('id')}  [{r.get('_kind')}] "
-                  f"{r.get('label') or r.get('title')}")
+    print(f"\n   Open questions ({counts['total']}):")
+    for tray in ("unplaced", "needs_review", "planned"):
+        n = counts[tray]
+        if n:
+            words = V.tray_words(tray)
+            print(f"      {n:>5}  {words['one'] if n == 1 else words['many']}")
+    print("      (scilink campaign questions)")
 
+
+# ── questions ─────────────────────────────────────────────────────────────
+
+def _questions(camp, args) -> int:
+    from scilink.campaign import views
+
+    view = views.questions_view(camp, limit=args.limit)
+    if _emit(view, args.json):
+        return 0
+
+    if not view["total"]:
+        print(V.CAMPAIGN["questions_empty"])
+        return 0
+
+    for tray in ("unplaced", "needs_review", "planned"):
+        words = V.tray_words(tray)
+        block = view[tray]
+        print(f"\n{words['title']} ({block['total']})")
+        if not block["total"]:
+            print(f"   {words['empty']}")
+            continue
+        for row in block["rows"]:
+            kind = V.record_kind(row["kind"] or "")["one"] if row["kind"] else ""
+            label = _clip(row["label"], 56)
+            if row["path"] and label != row["path"]:
+                label = f"{label}"
+            note = f"   — {_clip(row['note'], 60)}" if row["note"] else ""
+            print(f"   {row['id']}  [{kind:<9}] {label}{note}")
+        if block["total"] > len(block["rows"]):
+            print(f"   … {block['total'] - len(block['rows'])} more "
+                  f"(--limit {block['total']})")
+    return 0
+
+
+# ── browse ────────────────────────────────────────────────────────────────
+
+def _browse(camp, args) -> int:
+    from scilink.campaign import views
+
+    view = views.browse_view(camp, args.kind, limit=args.limit, offset=args.offset)
+    if _emit(view, args.json):
+        return 0
+
+    words = V.record_kind(args.kind)
+    print(f"{words['emoji']} {words['many']} — {view['total']} in "
+          f"{view['table']}   ({words['blurb']})")
+    if not view["rows"]:
+        print("   (none)")
+        return 0
+    # The columns worth a line each, in the order a person reads them; a row's
+    # remaining fields are in `get`, which is what an id is for.
+    for row in view["rows"]:
+        name = (row.get("label") or row.get("title")
+                or Path(str(row.get("path") or "")).name or "-")
+        bits = [f"   {row.get('id')}  {_clip(name, 46):<46}"]
+        if row.get("status"):
+            bits.append(f"{V.CAMPAIGN['statuses'].get(row['status'], row['status']):<9}")
+        if row.get("kind"):
+            bits.append(f"{row['kind']:<12}")
+        for field in ("batch_id", "experiment_id"):
+            if row.get(field):
+                bits.append(f"{field.split('_')[0]}:{row[field]}")
+        if row.get("sample_ids"):
+            bits.append(f"{len(row['sample_ids'])} sample(s)")
+        if row.get("needs_review"):
+            bits.append("⚠ needs review")
+        print(" ".join(bits))
+    shown = view["offset"] + len(view["rows"])
+    if shown < view["total"]:
+        print(f"   … {view['total'] - shown} more (--offset {shown})")
+    return 0
+
+
+# ── get ───────────────────────────────────────────────────────────────────
+
+def _get(camp, args) -> int:
+    from scilink.campaign import views
+
+    view = views.record_view(camp, args.record_id)
+    if view is None:
+        print(f"❌ No record '{args.record_id}' in {camp.path}.", file=sys.stderr)
+        return 1
+    if _emit(view, args.json):
+        return 0
+
+    words = V.record_kind(view["kind"])
+    record = view["record"]
+    print(f"{words['emoji']} {words['one']} {record.get('id')}")
+    for key, value in record.items():
+        if key.startswith("_") or value in (None, "", [], {}):
+            continue
+        print(f"   {key:<16} {_clip(value if not isinstance(value, list) else ', '.join(map(str, value)), 90)}")
+    for name, related in (view["related"] or {}).items():
+        if not related:
+            continue
+        rows = related if isinstance(related, list) else [related]
+        print(f"\n   {name} ({len(rows)})")
+        for row in rows[:SHOWN]:
+            label = (row.get("label") or row.get("title")
+                     or Path(str(row.get("path") or "")).name or "-")
+            print(f"      {row.get('id')}  {_clip(label, 66)}")
+        if len(rows) > SHOWN:
+            print(f"      … {len(rows) - SHOWN} more (--json for all)")
+    return 0
+
+
+# ── notebook ──────────────────────────────────────────────────────────────
+
+def _notebook(camp, args) -> int:
+    """Read the narrative, or replace / extend it from a file or stdin."""
+    from scilink.campaign import views
+
+    words = V.CAMPAIGN["notebook"]
+    if args.set is not None:
+        text = (sys.stdin.read() if args.set == "-"
+                else Path(args.set).expanduser().read_text(encoding="utf-8"))
+        written = camp.write_notebook(text, append=args.append)
+        print(f"✅ {words['saved']}: {written['bytes']} bytes at {written['path']}")
+        return 0
+
+    view = views.notebook_view(camp)
+    if _emit(view, args.json):
+        return 0
+    if not view["exists"]:
+        print(f"{words['title']}: {words['empty']}")
+        print("   Write one with:  scilink campaign notebook --set notes.md")
+    else:
+        if view["truncated"]:
+            print(f"⚠️  {words['truncated']}\n")
+        print(view["text"], end="" if view["text"].endswith("\n") else "\n")
+    if view["ingested"]:
+        print(f"\n   {len(view['ingested'])} notebook file(s) ingested as data:")
+        for row in view["ingested"][:SHOWN]:
+            print(f"      {row['id']}  {Path(str(row['path'])).name}")
+    return 0
+
+
+# ── ingest / adopt ────────────────────────────────────────────────────────
 
 def _ingest(camp, args) -> int:
     from scilink.campaign import ingest, schema
@@ -105,7 +302,7 @@ def _ingest(camp, args) -> int:
     print("\n✅ wrote " + ("   ".join(parts) if parts else "nothing")
           + (f"   (skipped {written['skipped']} already registered)"
              if written.get("skipped") else ""))
-    _print_open_questions(camp)
+    _print_questions_summary(_question_counts(camp))
     return 0
 
 
@@ -147,8 +344,15 @@ def _adopt(camp, args) -> int:
               "no products: nothing to record.")
     for source in report["unresolved_inputs"]:
         print(f"   ⚠️  input not in the campaign: {source}")
-    _print_open_questions(camp)
+    _print_questions_summary(_question_counts(camp))
     return 0
+
+
+def _question_counts(camp) -> dict:
+    questions = camp.open_questions()
+    counts = {k: len(v) for k, v in questions.items()}
+    counts["total"] = sum(counts.values())
+    return counts
 
 
 def _checkpoints(start) -> list:
@@ -167,12 +371,14 @@ def _checkpoints(start) -> list:
 
 def main():
     from scilink.campaign import (CampaignError, SchemaError, discover, index,
-                                  init, schema)
+                                  init, schema, views)
     from scilink.campaign.ingest import IngestBlocked
 
     parser = argparse.ArgumentParser(prog="scilink campaign", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", help="campaign directory (default: working directory)")
+    parser.add_argument("--json", action="store_true",
+                        help="print the view the web UI is served, verbatim")
     sub = parser.add_subparsers(dest="action", required=True)
 
     p_init = sub.add_parser("init", help="create a campaign here")
@@ -183,8 +389,27 @@ def main():
     p_list = sub.add_parser("list", help="campaigns at or under --root")
     p_list.add_argument("--depth", type=int, default=2)
 
-    sub.add_parser("show", help="counts and what is waiting on you")
+    sub.add_parser("show", help="where the campaign stands")
     sub.add_parser("tables", help="tables and columns a query may use")
+
+    p_q = sub.add_parser("questions", help="what is waiting on you")
+    p_q.add_argument("--limit", type=int, default=views.PAGE)
+
+    p_browse = sub.add_parser("browse", help="one kind's records")
+    p_browse.add_argument("kind", choices=list(schema.KINDS))
+    p_browse.add_argument("--limit", type=int, default=views.PAGE)
+    p_browse.add_argument("--offset", type=int, default=0)
+
+    p_nb = sub.add_parser("notebook", help="the narrative you write")
+    p_nb.add_argument("--set", metavar="FILE",
+                      help="replace it from a file, or '-' for stdin")
+    p_nb.add_argument("--append", action="store_true",
+                      help="with --set: add to what is there instead")
+
+    p_set = sub.add_parser("set", help="the campaign's own title, objective, status")
+    p_set.add_argument("--title")
+    p_set.add_argument("--objective")
+    p_set.add_argument("--status")
 
     p_add = sub.add_parser("add", help="add a record")
     p_add.add_argument("kind", choices=list(schema.KINDS))
@@ -193,9 +418,9 @@ def main():
     p_add.add_argument("--batch", help="batch id (sample only)")
     p_add.add_argument("--status", help=f"one of {schema.BATCH_STATUS} etc.")
     p_add.add_argument("--count", type=int, help="planned_count (batch only)")
-    p_add.add_argument("--json", help="extra fields as a JSON object")
+    p_add.add_argument("--fields", help="extra fields as a JSON object")
 
-    p_get = sub.add_parser("get", help="one record by id")
+    p_get = sub.add_parser("get", help="one record and what is attached to it")
     p_get.add_argument("record_id")
 
     p_link = sub.add_parser("link", help="append an id to a list-valued field")
@@ -247,6 +472,8 @@ def main():
             if not found:
                 print(f"No campaign under {Path(root or Path.cwd()).resolve()}.")
                 return 0
+            if _emit(found, args.json):
+                return 0
             for c in found:
                 counts = "  ".join(f"{k}:{v}" for k, v in c["counts"].items() if v)
                 print(f"{c['id'] or '(no id)':40} {c['status'] or '':8} {counts}")
@@ -256,17 +483,41 @@ def main():
         camp = _open(root)
 
         if args.action == "show":
-            _print_counts(camp)
-            _print_open_questions(camp)
-            return 0
+            return _show(camp, args)
+
+        if args.action == "questions":
+            return _questions(camp, args)
+
+        if args.action == "browse":
+            return _browse(camp, args)
+
+        if args.action == "notebook":
+            return _notebook(camp, args)
 
         if args.action == "tables":
-            for name, cols in index.tables(camp).items():
+            view = views.tables_view(camp)
+            if _emit(view, args.json):
+                return 0
+            if not view["available"]:
+                print(f"❌ {V.CAMPAIGN['query']['unavailable']}  ({view['error']})")
+                return 1
+            for name, cols in view["tables"].items():
                 print(f"{name}\n    {', '.join(cols)}")
             return 0
 
+        if args.action == "set":
+            changes = {k: v for k, v in (("title", args.title),
+                                         ("objective", args.objective),
+                                         ("status", args.status)) if v is not None}
+            if not changes:
+                print("Nothing to set. Pass --title, --objective or --status.")
+                return 1
+            doc = camp.set_meta(**changes)
+            print(f"✅ {doc.get('id')}  —  {doc.get('title')}")
+            return 0
+
         if args.action == "add":
-            record = json.loads(args.json) if args.json else {}
+            record = json.loads(args.fields) if args.fields else {}
             if args.label:
                 record["title" if args.kind in ("experiment", "result") else "label"] = args.label
             for key, value in (("path", args.path), ("batch_id", args.batch),
@@ -275,16 +526,11 @@ def main():
                     record[key] = value
             record.setdefault("source", "manual")
             new_id = camp.add(args.kind, record)
-            print(f"✅ {args.kind} {new_id}")
+            print(f"✅ {V.record_kind(args.kind)['one']} {new_id}")
             return 0
 
         if args.action == "get":
-            record = camp.get(args.record_id)
-            if record is None:
-                print(f"❌ No record '{args.record_id}' in {camp.path}.")
-                return 1
-            print(json.dumps(record, indent=2, default=str))
-            return 0
+            return _get(camp, args)
 
         if args.action == "link":
             record = camp.link(args.record_id, args.other_id, args.field)
@@ -295,7 +541,7 @@ def main():
         if args.action == "query":
             rows = index.query(camp, args.sql, limit=args.limit)
             if not rows:
-                print("(no rows)")
+                print(V.CAMPAIGN["query"]["no_rows"])
                 return 0
             print(json.dumps(rows, indent=2, default=str))
             return 0

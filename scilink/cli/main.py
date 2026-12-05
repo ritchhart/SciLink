@@ -303,8 +303,10 @@ Available Commands:
                 (recipes, past runs): scilink instrument list/show/forget
 
   campaign      The samples, experiments, data and results of one campaign,
-                kept as plain text beside the session
-                (scilink campaign init/list/show/add/get/link/query)
+                kept as plain text beside the session. --json on any read
+                command prints what the web UI is served.
+                (scilink campaign show/questions/browse/get/notebook/
+                 ingest/adopt/query, plus init/list/add/link/set)
 
   fetch-xrd-library
                 One-time download of the prebuilt XRD fingerprint reference

@@ -50,14 +50,28 @@ def save_session_name(session_dir, name: str, named_by: str) -> bool:
         return False
 
 
-def timestamp_label(dir_name: str, prefix: str) -> str:
-    """'<prefix>_20260730_135341' -> '2026-07-30 13:53:41' (best effort)."""
-    parts = dir_name.removeprefix(f"{prefix}_")
-    try:
-        return (f"{parts[:4]}-{parts[4:6]}-{parts[6:8]} "
-                f"{parts[9:11]}:{parts[11:13]}:{parts[13:15]}")
-    except (IndexError, ValueError):
+_STAMP = re.compile(r"(\d{8})_(\d{6})$")
+
+
+def timestamp_label(dir_name: str, prefix: str = "") -> str:
+    """'<prefix>_20260730_135341' -> '2026-07-30 13:53:41' (best effort).
+
+    Read from the END of the name rather than by removing ``prefix``: a
+    session may be named with a legacy prefix while the caller holds the
+    current one, and stripping a prefix that does not match used to slice
+    the label out of the middle of the folder name. ``prefix`` is kept for
+    the callers that pass it and is only a hint now.
+    """
+    match = _STAMP.search(dir_name)
+    if match:
+        day, clock = match.groups()
+        return (f"{day[:4]}-{day[4:6]}-{day[6:8]} "
+                f"{clock[:2]}:{clock[2:4]}:{clock[4:6]}")
+    if not (prefix and dir_name.startswith(f"{prefix}_")):
         return dir_name
+    parts = dir_name.removeprefix(f"{prefix}_")
+    return (f"{parts[:4]}-{parts[4:6]}-{parts[6:8]} "
+            f"{parts[9:11]}:{parts[11:13]}:{parts[13:15]}")
 
 
 def session_label(session_dir, prefix: str) -> str:

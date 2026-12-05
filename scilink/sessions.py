@@ -233,9 +233,11 @@ def discover_resumable(root, mode: str,
     """Resumable sessions of ``mode`` under ``root``, newest first.
 
     A session directory is listed when its name starts with one of the
-    mode's session prefixes (the canonical one or a legacy CLI spelling —
-    ``campaign_session`` for plan, ``simulate_session`` for simulate) and it
-    contains ``checkpoint.json`` or ``chat_history.json``. ``exclude`` names
+    mode's session prefixes (the canonical ``<mode>_campaign``, or a legacy
+    spelling — ``<mode>_session`` for every mode since a session became a
+    campaign, plus ``campaign_session`` for plan and ``simulate_session``
+    for simulate) and it contains ``checkpoint.json`` or
+    ``chat_history.json``. ``exclude`` names
     directories to skip (the web manager's live sessions).
     """
     root = Path(root)

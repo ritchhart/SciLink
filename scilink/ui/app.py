@@ -19,7 +19,8 @@ from scilink.ui.components.skills import render_skills_tab
 from scilink.ui._features import simulate_enabled
 from scilink.ui.output_capture import AgentStoppedError, OutputCapture
 from scilink.ui.theme import inject_theme
-from scilink.ui.config import AVATAR_USER, AVATAR_AGENT, APP_MODES, SESSION_DIR_PREFIXES
+from scilink.ui.config import (AVATAR_USER, AVATAR_AGENT, APP_MODES,
+                               SESSION_DIR_PREFIXES, session_dir_candidates)
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -1519,12 +1520,8 @@ else:
             return []
         parent = Path(current_session_dir).parent
         app_mode = st.session_state.app_mode or "analyze"
-        prefix = SESSION_DIR_PREFIXES.get(app_mode, "analysis_session")
-        sessions = sorted(
-            parent.glob(f"{prefix}_*"),
-            key=lambda p: p.name,
-            reverse=True,
-        )
+        prefix = SESSION_DIR_PREFIXES.get(app_mode, "analysis_campaign")
+        sessions = session_dir_candidates(parent, app_mode)
         current = Path(current_session_dir)
         result: list[tuple[str, Path]] = []
         from scilink.ui.session_meta import session_label

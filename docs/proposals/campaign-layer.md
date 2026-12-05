@@ -1,18 +1,21 @@
 # Proposal: the campaign is a thing, not a folder
 
 Status: drafted 2026-12-04 on `feature-campaign-visualization`, revised with
-the decisions under "Settled". **Stages 1-4 are implemented** —
+the decisions under "Settled". **Stages 1-5 are implemented** —
 `scilink/campaign/` (schema, store, ids, index, readers, ingest, runs, plans,
-tools), `scilink campaign
-init/list/show/add/get/link/query/ingest/adopt/tables`, the five agent tools
-on all four orchestrators, automatic adoption and planned-row registration on
-the orchestrators' own paths, and 143 tests across
-`tests/test_campaign_store.py`, `tests/test_campaign_ingest.py`,
-`tests/test_campaign_stage3.py` and `tests/test_campaign_stage4.py` — each
+tools, views), `scilink campaign
+init/list/show/questions/browse/get/notebook/set/add/link/ingest/adopt/query/tables`
+with `--json` on every read command, the five agent tools on all four
+orchestrators, automatic adoption and planned-row registration on the
+orchestrators' own paths, a session directory created AS a campaign, and 202
+tests across `tests/test_campaign_store.py`,
+`tests/test_campaign_ingest.py`, `tests/test_campaign_stage3.py`,
+`tests/test_campaign_stage4.py` and `tests/test_campaign_stage5.py` — each
 stage checked against the campaign below; see "What the schema check against
 the real campaign showed", "What ingest did to the real notebook folder",
-"What adoption did to the agents' own outputs" and "What stage 4 did on a
-mirror of the real session". Stages 5 and 6 are not started. Two claims in
+"What adoption did to the agents' own outputs", "What stage 4 did on a
+mirror of the real session" and "What stage 5 measured". Stage 6 is not
+started. Two claims in
 the original draft were WRONG and are corrected in place where they were
 made, with what was measured instead: the stage-4 derive-directory fix (it
 was already on `main`) and `files_produced` becoming ids (it must not).
@@ -341,13 +344,14 @@ a probabilistic argument at all.
 
 ## File layout
 
-Additive. Existing agent subfolders keep working; the campaign root gains three
+Additive. Existing agent subfolders keep working; the campaign root gains four
 things.
 
 ```
 <campaign>/
   campaign.json          # source of truth
   campaign.sqlite        # derived index, disposable, gitignored
+  notebook.md            # the narrative a person WRITES
   notebook/              # ingest inbox — codified, watched
   outputs/               # the only place a person needs to look
   analysis/ planning/ uploads/   # unchanged
@@ -355,6 +359,12 @@ things.
 
 `notebook/` becomes a real convention rather than one user's folder: watched,
 ingested, and the documented answer to "where do I put the data I just took".
+
+`notebook.md` is the other half of the word and is deliberately NOT inside it:
+the folder is an inbox of files the instruments wrote, the file is prose the
+person wrote. Putting the narrative inside the inbox would make ingest read
+the lab notebook as a data file and register it as one. `notebook_view`
+returns both, named apart.
 
 `outputs/` holds **copies**, not symlinks — OneDrive and Windows make symlinks
 a support burden, and this tree is already on OneDrive. The manifest records
@@ -409,11 +419,17 @@ to hold what the summary points at.
 
 ```
 scilink/campaign/          # schema, store, index, linker — no chat/orchestrator imports
-scilink/cli/campaign.py    # scilink campaign list / show / link / ingest
+scilink/campaign/views.py  # what a surface SHOWS: pure dicts, read by both
+scilink/cli/campaign.py    # scilink campaign show / questions / browse / notebook / ...
 scilink/server/campaign_api.py
 webui/src/components/CampaignPanel.tsx
 webui/src/components/NotebookPanel.tsx
 ```
+
+`views.py` is the rule that keeps the two surfaces from diverging: neither
+the CLI nor the API computes what it shows, so a view that is wrong is wrong
+in both places at once and is fixed once. Adding a panel in stage 6 means
+adding a view here, not reading `campaign.json` from React.
 
 `scilink/campaign/` stays free of session, chat and orchestrator imports, for
 the reason `scilink/live/` does: the campaign outlives any one session and
@@ -488,10 +504,55 @@ Each stage is independently useful and testable headless.
      does for context budget", corrected there).
 5. **CLI and vocabulary.** `scilink campaign` fleshed out; session→campaign
    wording through `vocabulary.py` with the old prefixes as legacy.
+
+   The web UI is the primary surface, so the CLI is built so that it CANNOT
+   be the one that decides what a surface shows:
+   - **`campaign/views.py` is the content, and both surfaces read it.** Pure
+     functions from a campaign to a JSON-able dict — `status_view`,
+     `questions_view`, `browse_view`, `record_view`, `notebook_view`,
+     `tables_view`. `scilink campaign show` prints `status_view`; stage 6's
+     endpoint returns it. `--json` on every read command prints it verbatim,
+     which is also how the two are kept honest: a test asserts the printed
+     JSON equals the view the module returns.
+   - **The status view is a state view, not a table browser.** It answers
+     where the campaign stands — counts, progress by status, the three
+     question trays, the newest results, the notebook, the two folders — and
+     carries no record bodies, so it does not grow with the campaign
+     (measured: 6.2 KB against a 407 KB document). The schema browser is the
+     separate, secondary thing.
+   - **A session directory IS a campaign** (`store.ensure_campaign`, called
+     from the shell, the web session manager and the Streamlit sidebar as
+     the directory is made). Without this the wording would be a promise
+     about nothing: a Campaign tab over a session with no `campaign.json`.
+     It is idempotent, never raises, and mints its id from the folder name
+     (`ids.as_campaign_id`).
+   - **The prefix rename keeps every old session resumable.**
+     `<mode>_session` → `<mode>_campaign`, with the old spelling in
+     `legacy_prefixes`. Discovery already globbed every prefix
+     (`sessions.discover_resumable`); the three Streamlit sites that globbed
+     one now share `config.session_dir_candidates`, and
+     `session_meta.timestamp_label` reads the stamp off the END of the name
+     — removing a canonical prefix from a legacy name used to slice the
+     label out of the middle of the folder name.
+   - **The words are in the vocabulary** (`vocabulary.CAMPAIGN`: record-kind
+     names and one-line blurbs, statuses, the three trays, the notebook and
+     folder words, the query box), exported to `webui/src/vocabulary.ts` by
+     `scripts/gen_vocabulary.py`. A view returns ids and kinds, never a
+     label. Tests hold the vocabulary to the schema: every record kind has
+     words, every status the schema allows has a label, and the trays are
+     exactly `open_questions`' keys.
+   - **The notebook is a file a person writes** (`notebook.md`, beside the
+     document), distinct from `notebook/`, which is the ingest INBOX. Both
+     are returned by `notebook_view` together, named apart, because one word
+     covers two things. Writes are atomic through the document's own rename,
+     `append` exists so adding today's entry does not resend the week, and
+     the only refusal is on size.
 6. **API and the web UI.** Status view first (see below), then the notebook
    editor, then the schema browser. The notebook panel comes before the browser
    because it is the only one of the three that lets a person *write* to the
-   campaign, which is what closes the ingest loop.
+   campaign, which is what closes the ingest loop. The content is already
+   decided — stage 6 is endpoints over `views.py` plus the React panels, not
+   new reasoning about what to show.
 
 ## What the schema check against the real campaign showed
 
@@ -656,6 +717,43 @@ proposes the match. Proposing it is a model's judgement about whether a
 measurement answers a hypothesis, which is a reasonable next step and not a
 deterministic one, so it is not smuggled in here.
 
+## What stage 5 measured
+
+The views were run against a copy of the real campaign — 21 batches, 1,091
+samples, 23 experiments (21 `done` from ingest, 2 `planned` from an approved
+plan), 28 data files, 74 results adopted from the session's own run records.
+
+**The status view does not grow with the campaign.** 6.2 KB of JSON against
+a 407 KB document, and it holds no record bodies except the eight-row recent
+strip — a test asserts that, because the first thing a status endpoint does
+when it is written carelessly is return the tables. `questions` is 927 bytes
+and `tables` 1.4 KB. The browser is where the rows live, one page at a time,
+with its own `total`.
+
+**The trays each had something real in them.** One unplaced raw file, two
+planned experiments with their hypotheses, and — the honest result — zero
+`needs_review`: adoption writes a `review_note` ("104 samples behind this
+result; the link is left to `derived_from`") WITHOUT setting `needs_review`,
+because that is a stated caveat, not a question for a person. The tray is
+not nagging about 74 results, which is what would have happened had the two
+fields been one.
+
+**Lineage reads in both directions.** `record_view` on a real figure lists
+the two `.skax` files it came from and, on the file it was derived into, the
+table that cites it. Reading DOWN (what was made from this) is the direction
+a person asks in and is not a stored field; it is a scan of `derived_from`.
+
+**What the rename cost, checked rather than assumed.** Four prefixes moved to
+`<mode>_campaign` with the old spellings kept as legacy. Nothing in the
+repository hardcodes a prefix outside the vocabulary; the thirteen
+occurrences are all in tests, all under the OLD spelling, and all still pass
+— which is the back-compat path being exercised rather than asserted. Two
+real defects the rename exposed were fixed, not worked around: three
+Streamlit surfaces globbed a single prefix (they now share
+`config.session_dir_candidates`), and `timestamp_label` stripped a prefix it
+was handed, so a legacy-named session shown by a current-prefix caller
+rendered its label out of the middle of the folder name.
+
 ## The UI: status before schema
 
 The headline view is **not** a database browser. A table browser answers
@@ -713,6 +811,23 @@ below the cursor, full edit explicit), because this file is a lab record.
   shared deny list — which is four files and a different review surface. The
   asymmetry is pre-existing: `checkpoint.json` is refused in exactly one of
   the four today.
+- **A notebook tool on the agent surface.** Deferred, deliberately. The five
+  campaign tools read and write RECORDS; `notebook.md` is the one artifact in
+  the campaign whose author is the person, and the stated reason the panel
+  comes before the browser is that writing to it is what closes the ingest
+  loop. An agent appending to a lab record is a different decision from an
+  agent registering a sample, and it wants the person's surface to exist
+  first. Ingest already reads the notebook FILES, which is the agent's half
+  of this today.
+- **Rewriting the Streamlit resume surface.** Declined. The prefix rename
+  exposed two real defects there and both were repaired at their own altitude
+  — one shared discovery helper (`config.session_dir_candidates`) and a
+  `timestamp_label` that reads the stamp off the end of the name. The
+  surface itself is legacy and is not where stage 6 goes.
+- **Changing the session-directory layout.** Declined. Only the PREFIX moved;
+  a campaign is still the session directory, with `campaign.json` beside
+  `checkpoint.json`. Giving the campaign a directory of its own would fork
+  every absolute path the agents have already written.
 
 ## Settled
 

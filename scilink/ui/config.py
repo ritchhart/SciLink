@@ -35,6 +35,35 @@ APP_MODES = [
 
 SESSION_DIR_PREFIXES = {k: m["session_prefix"] for k, m in _MODES.items()}
 
+#: Every prefix a mode's past sessions may be named with — the canonical one
+#: first, then the legacy spellings. A NEW directory always takes
+#: ``SESSION_DIR_PREFIXES``; a directory being LOOKED FOR has to be matched
+#: against all of these, or renaming the prefix would hide every session made
+#: before the rename.
+SESSION_DIR_GLOB_PREFIXES = {
+    k: [m["session_prefix"], *m["legacy_prefixes"]] for k, m in _MODES.items()
+}
+
+
+def session_dir_candidates(parent, app_mode: str, fallback: str = "analysis_campaign"):
+    """Session directories of ``app_mode`` under ``parent``, newest first.
+
+    One place, because three Streamlit surfaces each globbed a single
+    prefix; ``scilink.sessions.discover_resumable`` is the web and shell
+    equivalent. Sorted on the ``YYYYmmdd_HHMMSS`` tail so a legacy-named
+    session and a current one interleave by time, not by spelling.
+    """
+    from pathlib import Path
+
+    prefixes = SESSION_DIR_GLOB_PREFIXES.get(app_mode) or [fallback]
+    found = {p for prefix in prefixes for p in Path(parent).glob(f"{prefix}_*")}
+
+    def _when(path):
+        parts = path.name.rsplit("_", 2)
+        return "_".join(parts[-2:]) if len(parts) == 3 else path.name
+
+    return sorted(found, key=_when, reverse=True)
+
 # ── File extensions ──────────────────────────────────────────────
 SUPPORTED_DATA_EXTENSIONS = (
     ".tif", ".tiff", ".png", ".jpg", ".npy", ".csv", ".txt", ".tsv", ".xlsx",

@@ -18,6 +18,7 @@ from ..config import (
     SUPPORTED_METADATA_EXTENSIONS,
     SUPPORTED_PLANNING_DATA_EXTENSIONS,
     extra_data_extensions_for,
+    session_dir_candidates,
 )
 from ...providers import provider_for
 
@@ -860,6 +861,11 @@ def start_session(model: str, api_key: str, base_url: str, mode: str, fh_api_key
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     session_dir = Path(f"{prefix}_{ts}").resolve()
     session_dir.mkdir(parents=True, exist_ok=True)
+    try:        # the session's campaign, created before the agents are
+        from scilink.campaign import ensure_campaign
+        ensure_campaign(session_dir)
+    except Exception:
+        pass
 
     # Auto-approve sandbox for the Streamlit session (user checked consent box)
     executors._GLOBAL_SANDBOX_APPROVED = True
@@ -1002,8 +1008,8 @@ def _discover_resumable_sessions(app_mode: str) -> list:
     import json as _json
 
     parent = Path.cwd()
-    prefix = SESSION_DIR_PREFIXES.get(app_mode, "analysis_session")
-    sessions = sorted(parent.glob(f"{prefix}_*"), key=lambda p: p.name, reverse=True)
+    prefix = SESSION_DIR_PREFIXES.get(app_mode, "analysis_campaign")
+    sessions = session_dir_candidates(parent, app_mode)
 
     result = []
     for s in sessions:
@@ -1478,6 +1484,11 @@ def _start_simulate_session(
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     session_dir = Path(f"{prefix}_{ts}").resolve()
     session_dir.mkdir(parents=True, exist_ok=True)
+    try:        # the session's campaign, created before the agents are
+        from scilink.campaign import ensure_campaign
+        ensure_campaign(session_dir)
+    except Exception:
+        pass
 
     st.session_state.agent_initialized = True
     st.session_state.session_dir = str(session_dir)

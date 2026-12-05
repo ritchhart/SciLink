@@ -95,8 +95,24 @@ def session_root() -> Path:
 
 
 def new_session_dir(mode: str, root: Optional[Path] = None) -> Path:
+    """The directory a new session works in, created as a campaign.
+
+    The folder is made here rather than by the orchestrator because the
+    campaign has to exist before anything in the session can write to it —
+    the plan gate's planned rows and ``run_task``'s adoption both look for
+    ``campaign.json`` above their own directory. A campaign that could not
+    be created is not fatal: every campaign hook returns None without one.
+    """
     prefix = V.mode(mode)["session_prefix"]
-    return (root if root is not None else session_root()) / f"{prefix}_{datetime.now():%Y%m%d_%H%M%S}"
+    base = root if root is not None else session_root()
+    session_dir = base / f"{prefix}_{datetime.now():%Y%m%d_%H%M%S}"
+    session_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        from scilink.campaign import ensure_campaign
+        ensure_campaign(session_dir)
+    except Exception:                                   # noqa: BLE001
+        pass
+    return session_dir
 
 
 # ── Code-execution consent ───────────────────────────────────────

@@ -33,7 +33,10 @@ COORDINATOR_MARK = "\u2064"
 # ``label`` is the legacy Streamlit tab label; ``name`` / ``emoji`` / ``blurb``
 # are what the React welcome screen and the shell banner show.
 # ``session_prefix`` names new session directories; ``legacy_prefixes`` are
-# older CLI spellings that discovery still lists for resume.
+# older CLI spellings that discovery still lists for resume. A new directory
+# is a ``*_campaign_<ts>`` because it IS one — ``campaign.ensure_campaign``
+# writes a campaign.json into it as it is created — and every ``*_session_``
+# folder made before that stays resumable through the legacy list.
 MODES = {
     "meta": {
         "key": "meta",
@@ -44,8 +47,8 @@ MODES = {
         "blurb": ("Describe a goal — the meta-agent routes work to the analysis "
                   "and planning specialists and fuses the results"),
         "placeholder": "Message mission control...",
-        "session_prefix": "meta_session",
-        "legacy_prefixes": [],
+        "session_prefix": "meta_campaign",
+        "legacy_prefixes": ["meta_session"],
         "autonomy_options": ["autopilot", "autonomous"],
         "stop_message": "Analysis stopped by user.",
     },
@@ -58,8 +61,8 @@ MODES = {
         "blurb": ("Interpret experimental data — images, spectra, hyperspectral "
                   "cubes — with agentic fitting and reports"),
         "placeholder": "Message the analysis agent...",
-        "session_prefix": "analysis_session",
-        "legacy_prefixes": [],
+        "session_prefix": "analysis_campaign",
+        "legacy_prefixes": ["analysis_session"],
         "autonomy_options": ["co-pilot", "autopilot", "autonomous"],
         "stop_message": "Analysis stopped by user.",
     },
@@ -72,8 +75,8 @@ MODES = {
         "blurb": ("Design experiments and optimization campaigns, grounded in "
                   "your papers, code, and data"),
         "placeholder": "Message the planning agent...",
-        "session_prefix": "planning_session",
-        "legacy_prefixes": ["campaign_session"],
+        "session_prefix": "planning_campaign",
+        "legacy_prefixes": ["planning_session", "campaign_session"],
         "autonomy_options": ["co-pilot", "autopilot", "autonomous"],
         "stop_message": "Planning stopped by user.",
     },
@@ -85,8 +88,8 @@ MODES = {
         "description": "Submit and monitor DFT/MD simulations",
         "blurb": "Build structures and run DFT/MD simulations end to end",
         "placeholder": "Message the simulation agent...",
-        "session_prefix": "simulation_session",
-        "legacy_prefixes": ["simulate_session"],
+        "session_prefix": "simulation_campaign",
+        "legacy_prefixes": ["simulation_session", "simulate_session"],
         "autonomy_options": ["co-pilot", "autopilot", "autonomous"],
         "stop_message": "Simulation stopped by user.",
     },
@@ -123,6 +126,103 @@ NAMES = {
     "resume_session": "Resume Session",
     "resume_past": "Resume past session",
 }
+
+# ── The campaign ─────────────────────────────────────────────────
+# What a session's samples, experiments, data and results are CALLED.
+# ``scilink campaign`` prints these words and the web UI renders them, so a
+# record kind is named once: the views in ``scilink/campaign/views.py``
+# return ids and kinds, never labels.
+#
+# ``blurb`` is the one sentence that says what the kind is FOR — the thing a
+# person reads once and then never has to ask again (why a batch exists at
+# all, say). Keep it to a line; the schema's own docstrings carry the rest.
+CAMPAIGN = {
+    "name": "Campaign",
+    "emoji": "🗂️",
+    "blurb": ("The samples, the experiments run on them, their data and the "
+              "results derived from it — beside the session as plain text"),
+    "kinds": {
+        "batch": {
+            "one": "Batch", "many": "Batches", "emoji": "🧺",
+            "blurb": ("Samples made or received together — the provenance a "
+                      "later result cannot reconstruct on its own"),
+        },
+        "sample": {
+            "one": "Sample", "many": "Samples", "emoji": "🧫",
+            "blurb": "One thing an experiment can be run on",
+        },
+        "experiment": {
+            "one": "Experiment", "many": "Experiments", "emoji": "🔬",
+            "blurb": "What was done, to which samples",
+        },
+        "datafile": {
+            "one": "Data file", "many": "Data files", "emoji": "📄",
+            "blurb": "A measured file, placed on the sample it measures",
+        },
+        "result": {
+            "one": "Result", "many": "Results", "emoji": "📈",
+            "blurb": "Something derived from the data: a figure, a table, a report",
+        },
+    },
+    # Record statuses, as the schema spells them (campaign/schema.py).
+    "statuses": {
+        "planned": "planned",
+        "prepared": "prepared",
+        "running": "running",
+        "consumed": "consumed",
+        "done": "done",
+        "abandoned": "abandoned",
+    },
+    # The three open-question trays. ``empty`` is what the tray says when it
+    # has nothing in it, which is the normal state and should read like it.
+    "trays": {
+        "unplaced": {
+            "title": "Unplaced data",
+            "one": "data file with no sample or experiment",
+            "many": "data files with no sample or experiment",
+            "empty": "Every data file is placed.",
+        },
+        "needs_review": {
+            "title": "Needs review",
+            "one": "record an agent was unsure about",
+            "many": "records an agent was unsure about",
+            "empty": "Nothing is waiting to be checked.",
+        },
+        "planned": {
+            "title": "Planned, not run",
+            "one": "planned batch or experiment with nothing run",
+            "many": "planned batches and experiments with nothing run",
+            "empty": "Nothing is planned and waiting.",
+        },
+    },
+    "questions_empty": "Nothing is waiting on you.",
+    "no_campaign": ("This session has no campaign. `scilink campaign init "
+                    "<id>` creates one here."),
+    # The narrative a person writes. Distinct from the ingest inbox, which is
+    # the FOLDER of the same word — the two are named apart on purpose.
+    "notebook": {
+        "title": "Lab notebook",
+        "blurb": "What happened, in your own words",
+        "placeholder": "What did you do today, and what did you see?",
+        "save": "Save notebook",
+        "saved": "Saved",
+        "empty": "Nothing written yet.",
+        "truncated": "Showing the first part of a long notebook.",
+    },
+    "folders": {
+        "inbox": {"title": "Inbox", "blurb": "Drop measured files here to ingest them"},
+        "outputs": {"title": "Outputs", "blurb": "Finished figures, reports and tables"},
+    },
+    # The schema browser's query box.
+    "query": {
+        "title": "Query",
+        "placeholder": "SELECT * FROM samples LIMIT 20",
+        "blurb": "One SELECT over the campaign's tables",
+        "unavailable": "The index could not be built, so queries are off.",
+        "no_rows": "No rows.",
+    },
+}
+
 
 # ── Sentences ────────────────────────────────────────────────────
 # The code-execution consent: the web checkbox and the shell's startup
@@ -317,6 +417,28 @@ def session_prefixes(key: str) -> list:
     return [m["session_prefix"], *m["legacy_prefixes"]]
 
 
+def record_kind(kind: str) -> dict:
+    """What a campaign record kind is called (unknown kinds: the key itself)."""
+    known = CAMPAIGN["kinds"].get(kind)
+    if known:
+        return dict(known)
+    return {"one": kind, "many": kind, "emoji": "•", "blurb": ""}
+
+
+def record_kind_label(kind: str, count: int = 1) -> str:
+    """The kind's name, singular or plural for ``count``."""
+    words = record_kind(kind)
+    return words["one"] if count == 1 else words["many"]
+
+
+def tray_words(tray: str) -> dict:
+    """The words for one open-question tray (unknown trays: the key itself)."""
+    known = CAMPAIGN["trays"].get(tray)
+    if known:
+        return dict(known)
+    return {"title": tray, "one": tray, "many": tray, "empty": ""}
+
+
 def question_widget(kind: str) -> str:
     """The decision widget for a question kind (unknown kinds: generic)."""
     return QUESTION_WIDGETS.get(kind, "generic")
@@ -340,6 +462,7 @@ def as_json() -> dict:
         "status_badges": STATUS_BADGES,
         "default_activity": DEFAULT_ACTIVITY,
         "names": NAMES,
+        "campaign": CAMPAIGN,
         "consent_text": CONSENT_TEXT,
         "disclaimer": DISCLAIMER,
         "enter_accepts_hint": ENTER_ACCEPTS_HINT,

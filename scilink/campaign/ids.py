@@ -3,7 +3,9 @@
 Two kinds, for two different jobs:
 
 - A **campaign id** is written by a human and says what the campaign is
-  (``CdSeNPs_ElectrodeFabrication_122526``). It is checked, never minted.
+  (``CdSeNPs_ElectrodeFabrication_122526``). It is checked, not invented:
+  ``as_campaign_id`` only folds a name that already exists (a session
+  folder's) onto the alphabet, for the campaign nobody asked to create.
 - A **record id** (batch, sample, experiment, datafile, result) is minted by
   the system. Nobody propagates a hundred of these by hand, so the human's own
   loose name lives on ``label`` and identity lives here.
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import re
 import secrets
+from datetime import datetime
 from typing import Container, Optional
 
 # Crockford base32 minus the ambiguous letters. Kept as a string so the
@@ -71,3 +74,22 @@ def is_record_id(value: object) -> bool:
 def is_campaign_id(value: object) -> bool:
     """Whether ``value`` is usable as a campaign id (3-64 chars, path-safe)."""
     return isinstance(value, str) and bool(_CAMPAIGN_ID_RE.match(value))
+
+
+def as_campaign_id(value: object) -> str:
+    """Fold a string (a folder name, usually) onto the campaign id alphabet.
+
+    For ``ensure_campaign``, which mints an id from a directory name
+    nobody chose as an id. A name that is already usable is returned
+    unchanged, so an explicit id a person typed is never rewritten.
+    """
+    text = value if isinstance(value, str) else str(value or "")
+    if is_campaign_id(text):
+        return text
+    folded = re.sub(r"[^A-Za-z0-9_-]+", "_", text).strip("_-")[:64]
+    folded = re.sub(r"^[^A-Za-z0-9]+", "", folded)
+    if not is_campaign_id(folded):
+        # Nothing usable survived (an empty or all-punctuation name): a
+        # dated fallback beats refusing to create the campaign.
+        folded = f"campaign_{datetime.now():%m%d%y_%H%M%S}"
+    return folded
