@@ -20,6 +20,8 @@ import glob
 import hashlib
 import json
 from scilink.utils import path_fence as _path_fence
+from scilink.campaign.guard import (write_refusal
+                                    as _campaign_write_refusal)
 import logging
 import os
 import re
@@ -6609,6 +6611,9 @@ class AnalysisOrchestratorTools:
             Save text content (reports, summaries, tables, scripts) to a file
             in the session directory.
             """
+            refusal = _campaign_write_refusal(filename)
+            if refusal:
+                return refusal
             print(f"  ⚡ Tool: Saving file '{filename}'...")
 
             # Sanitise: strip path separators from filename to prevent traversal.
@@ -6675,6 +6680,9 @@ class AnalysisOrchestratorTools:
         def append_file(filename: str, content: str, subfolder: str = "") -> str:
             """Append text to a file in the session directory (created if
             missing). Companion to save_file for chunked writes."""
+            refusal = _campaign_write_refusal(filename)
+            if refusal:
+                return refusal
             print(f"  ⚡ Tool: Appending to file '{filename}'...")
             safe_name = Path(filename).name
             if not safe_name:
@@ -6798,6 +6806,9 @@ class AnalysisOrchestratorTools:
                       replace_all: bool = False, edits: list = None) -> str:
             """Surgical in-place edit: replace exact text snippets — one
             old/new pair, or a batched `edits` list applied atomically."""
+            refusal = _campaign_write_refusal(path)
+            if refusal:
+                return refusal
             print(f"  ⚡ Tool: Editing file '{path}'...")
             try:
                 from ...utils.file_edit import apply_surgical_edits
@@ -6871,6 +6882,10 @@ class AnalysisOrchestratorTools:
         def rename_file(path: str, new_name: str, copy: bool = False) -> str:
             """Rename or copy a session file byte-exactly within its own
             directory — the content never passes through the model."""
+            refusal = (_campaign_write_refusal(new_name)
+                       or (None if copy else _campaign_write_refusal(path)))
+            if refusal:
+                return refusal
             print(f"  ⚡ Tool: {'Copying' if copy else 'Renaming'} "
                   f"'{path}' → '{new_name}'...")
             try:

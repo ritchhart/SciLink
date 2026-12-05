@@ -1,21 +1,23 @@
 # Proposal: the campaign is a thing, not a folder
 
 Status: drafted 2026-12-04 on `feature-campaign-visualization`, revised with
-the decisions under "Settled". **Stages 1-5 are implemented** —
+the decisions under "Settled". **All six stages are implemented** —
 `scilink/campaign/` (schema, store, ids, index, readers, ingest, runs, plans,
-tools, views), `scilink campaign
+tools, views, guard), `scilink campaign
 init/list/show/questions/browse/get/notebook/set/add/link/ingest/adopt/query/tables`
 with `--json` on every read command, the five agent tools on all four
 orchestrators, automatic adoption and planned-row registration on the
-orchestrators' own paths, a session directory created AS a campaign, and 202
-tests across `tests/test_campaign_store.py`,
+orchestrators' own paths, a session directory created AS a campaign, thirteen
+endpoints in `scilink/server/campaign_api.py`, a Campaign tab over them, and
+241 tests across `tests/test_campaign_store.py`,
 `tests/test_campaign_ingest.py`, `tests/test_campaign_stage3.py`,
-`tests/test_campaign_stage4.py` and `tests/test_campaign_stage5.py` — each
+`tests/test_campaign_stage4.py`, `tests/test_campaign_stage5.py` and
+`tests/test_campaign_stage6.py` — each
 stage checked against the campaign below; see "What the schema check against
 the real campaign showed", "What ingest did to the real notebook folder",
 "What adoption did to the agents' own outputs", "What stage 4 did on a
-mirror of the real session" and "What stage 5 measured". Stage 6 is not
-started. Two claims in
+mirror of the real session", "What stage 5 measured" and "What driving the
+panel showed". Two claims in
 the original draft were WRONG and are corrected in place where they were
 made, with what was measured instead: the stage-4 derive-directory fix (it
 was already on `main`) and `files_produced` becoming ids (it must not).
@@ -547,12 +549,35 @@ Each stage is independently useful and testable headless.
      covers two things. Writes are atomic through the document's own rename,
      `append` exists so adding today's entry does not resend the week, and
      the only refusal is on size.
-6. **API and the web UI.** Status view first (see below), then the notebook
+6. **API and the web UI.** Status view first, then the notebook
    editor, then the schema browser. The notebook panel comes before the browser
    because it is the only one of the three that lets a person *write* to the
-   campaign, which is what closes the ingest loop. The content is already
+   campaign, which is what closes the ingest loop. The content was already
    decided — stage 6 is endpoints over `views.py` plus the React panels, not
-   new reasoning about what to show.
+   new reasoning about what to show. Done; measured below.
+
+   - **The endpoint returns the view, unchanged.** `campaign_api.py` is one
+     function per route, each resolving the session's campaign and calling one
+     view. Tests compare HTTP bodies to the view functions field for field, so
+     a second answer cannot grow here.
+   - **What the API adds is only what a view cannot have**: which campaign
+     (`find_campaign` from the session directory up), the writes the trays need
+     to be trays (`link`, `revise`, the notebook, ingest), and one error type
+     (`CampaignApiError(status, message)`) so the routes stay as thin as the
+     memory panel's.
+   - **A session with no campaign is answered, not failed.** `GET .../campaign`
+     is the one read that returns `has_campaign: false` with the offer to
+     create one; every other route 404s. Without this the tab would look broken
+     on every session made before the layer.
+   - **The notebook is the person's, and the guard is shared.**
+     `campaign/guard.py` holds one deny list (`campaign.json`, `notebook.md`)
+     consulted by `save_file` / `append_file` / `edit_file` / `rename_file` in
+     analyze, simulate AND plan — the asymmetry stage 5 named is closed. The
+     editor appends by default, so a tab left open since morning cannot
+     overwrite an afternoon somebody else wrote.
+   - **The panel reads the vocabulary for every word it shows**, including
+     singular/plural per record kind — a count that renders "1 batches" is the
+     kind of thing only a browser shows you.
 
 ## What the schema check against the real campaign showed
 
@@ -754,6 +779,46 @@ Streamlit surfaces globbed a single prefix (they now share
 was handed, so a legacy-named session shown by a current-prefix caller
 rendered its label out of the middle of the folder name.
 
+## What driving the panel showed
+
+Stage 6 was driven in a browser against the same copied campaign (21 batches,
+1,091 samples, 23 experiments, 28 data files, 74 results), served by the real
+`create_app` with a session injected — status, the three trays, the records
+browser, a record's lineage, the notebook, a SQL join, and the full ingest
+loop. Everything below was found by driving it and would not have been found
+by a test, which is the argument for building the panel before the next
+backend stage of anything.
+
+**Three defects were browser-only.** (1) After an apply, the ingest notice
+still offered "write these records" — the notice became `{text, offer}` so
+the button is a property of the answer rather than of the view being open.
+(2) Plurals were wrong at one: "Wrote 1 batches". The vocabulary already
+carried `one` and `many` per kind and the panel was not reading them; it now
+does (`counted()`), and the same message reads "Wrote 1 batch, 2 samples, 1
+experiment, 1 data file." (3) The apply message and the preview's counts
+could disagree silently when ingest skipped an already-registered path, so
+the skipped count is now said: "Nothing new — 2 already registered."
+
+**A write was confirmed outside the surface that made it.** Placing the
+unplaced raw file onto sample A1 moved the tray 1 → 0 and the badge
+"Waiting (3)" → "(2)", and `scilink campaign get` on the record showed the
+link on disk. A panel that only agrees with itself proves nothing.
+
+**The half-edited document is a normal state, and it surfaced as a 500
+first.** `open_campaign` does not parse, so a truncated `campaign.json` threw
+from inside whichever view asked. Reading the document in `_campaign()`
+instead makes it one 409 that names the `.bak` — the file is hand-editable by
+design, so this is a state the surface must have words for.
+
+**The guard needed a behavioural test, not only a source scan.** The stage-6
+test scans all three orchestrator tool files and counts guard calls against
+write tools, which catches a NEW tool added without one; it cannot catch a
+broken refusal. `tests/test_file_tools_per_mode.py` now calls all four
+writers with `notebook.md` on all three modes' real tool objects and asserts
+the decline, that an ordinary `my_notebook.md` still writes (the guard matches
+two names, not a pattern), and that copying the notebook OUT is allowed —
+reading it under another name is not writing it.
+
 ## The UI: status before schema
 
 The headline view is **not** a database browser. A table browser answers
@@ -771,17 +836,19 @@ graph the third. Figures are shown from existing `datafile` rows of
 `kind: figure` keyed to their sample and experiment — the PNGs are already
 written, and surfacing them costs nothing.
 
-**The notebook is editable in the UI.** A panel that opens
-`notebook/<campaign>_Notebook.txt` for direct editing, saves through the
-existing session-scoped file routes, and shows the entries the ingest agent has
-read out of it beside the text. Two reasons it is worth building rather than
-leaving to a text editor: the notebook is an *ingest source*, so a person
-writing "repeated the Dy run at pH 5, plate 2" wants to see what that did to
-the database, and round-tripping through an external editor on a OneDrive path
-is exactly where edits get lost. Plain text stays the format — no rich text, no
-structured form; the parser tolerates prose and the human keeps writing prose.
-Appending from the UI must not rewrite what is already there (append-only
-below the cursor, full edit explicit), because this file is a lab record.
+**The notebook is editable in the UI.** As built: a panel over `notebook.md`
+(the narrative beside the document, distinct from the `notebook/` inbox),
+saved through `PUT .../campaign/notebook` — its own route rather than the
+session file routes, because those same four tools are exactly what the guard
+refuses. It lists the notebook FILES ingest has read beside the text, named
+apart. Two reasons it is worth building rather than leaving to a text editor:
+the notebook is an *ingest source*, so a person writing "repeated the Dy run
+at pH 5, plate 2" wants to see what that did to the database, and
+round-tripping through an external editor on a OneDrive path is exactly where
+edits get lost. Plain text stays the format — no rich text, no structured
+form; the parser tolerates prose and the human keeps writing prose. Appending
+is the default and sends only the new text, so a stale tab cannot overwrite an
+entry somebody else added; replacing the whole file is explicit and says so.
 
 ## Deferred and declined
 
@@ -801,24 +868,27 @@ below the cursor, full edit explicit), because this file is a lab record.
   absolute paths in `deliverables.json` for no gain over a metadata field.
 - **Replacing the delegation ledger.** Not in scope. It shrinks as a
   consequence of stage 3; removing it is a separate decision.
-- **A shared deny-list for `campaign.json` across the file tools.** Partly
-  done, and the gap is named rather than hidden. The planning orchestrator
-  refuses a file tool aimed at `campaign.json` through the seam that already
-  refuses `checkpoint.json` (`_state_backed_refusal`), with its own message:
-  the document is hand-editable by a *person in an editor*, while a text tool
-  would write it without the lock and without validation. The analyze and
-  simulate orchestrators have no such seam, so the same guard there wants a
-  shared deny list — which is four files and a different review surface. The
-  asymmetry is pre-existing: `checkpoint.json` is refused in exactly one of
-  the four today.
-- **A notebook tool on the agent surface.** Deferred, deliberately. The five
+- **A shared deny-list for `campaign.json` across the file tools.** Done in
+  stage 6, which is where it was needed: `campaign/guard.py` holds the list
+  and the reasons, and all three orchestrators' write tools consult it. The
+  planning seam (`_state_backed_refusal`, which also refuses
+  `checkpoint.json`) delegates to it rather than carrying its own message —
+  two copies of a rule is how the notebook ends up writable in one mode. The
+  reasons differ per file and both are in the guard: the document is
+  hand-editable by a *person in an editor* while a text tool would write it
+  without the lock and without validation; the notebook is the person's
+  record. The `checkpoint.json` asymmetry is untouched and still pre-existing
+  — it is state the planner owns, not a campaign file.
+- **A notebook tool on the agent surface.** Declined, on the user's ruling
+  (2026-12-05): "the agent has access to all manner of metadata and the file
+  system, it doesn't need a notebook, that is for the human." The five
   campaign tools read and write RECORDS; `notebook.md` is the one artifact in
-  the campaign whose author is the person, and the stated reason the panel
-  comes before the browser is that writing to it is what closes the ingest
-  loop. An agent appending to a lab record is a different decision from an
-  agent registering a sample, and it wants the person's surface to exist
-  first. Ingest already reads the notebook FILES, which is the agent's half
-  of this today.
+  the campaign whose author is the person. A note nobody wrote cannot be told
+  from one they did, and the file is an ingest source, so a synthesised entry
+  would come back as records. The agents' half of this is reading: ingest
+  reads the notebook FILES, and `notebook_view` returns the narrative to
+  anything that asks. There is no agent write path — the guard enforces that
+  rather than the convention asking for it.
 - **Rewriting the Streamlit resume surface.** Declined. The prefix rename
   exposed two real defects there and both were repaired at their own altitude
   — one shared discovery helper (`config.session_dir_candidates`) and a

@@ -35,6 +35,13 @@ from . import files as files_mod
 from . import runner
 from .auth import _USERNAME_OK, COOKIE_NAME, DEFAULT_USER, AuthConfig, AuthMiddleware, user_root
 from .schemas import (
+    CampaignCreateRequest,
+    CampaignIngestRequest,
+    CampaignLinkRequest,
+    CampaignMetaRequest,
+    CampaignNotebookRequest,
+    CampaignQueryRequest,
+    CampaignReviseRequest,
     CreateSessionRequest,
     FeedbackResponseRequest,
     FolderCheckRequest,
@@ -1020,6 +1027,119 @@ def create_app(session_root: Path, serve_frontend: bool = True,
     def live_clear(request: Request, session_id: str):
         from .live_api import clear
         return _live(clear, _session_or_404(request, session_id))
+
+    # ── campaign ─────────────────────────────────────────────────
+    # One campaign per session, at or above the session directory. Every
+    # read is a view from scilink/campaign/views.py, returned unchanged —
+    # `scilink campaign --json` prints the same dicts, so neither surface
+    # decides what the other shows. Writes go through the store's locked,
+    # validated path; the notebook is the one campaign file writable here
+    # and refused to every agent (scilink/campaign/guard.py).
+
+    from .campaign_api import CampaignApiError
+
+    def _camp(fn, *args, **kw):
+        try:
+            return fn(*args, **kw)
+        except CampaignApiError as exc:
+            raise HTTPException(exc.status, exc.message) from exc
+
+    @app.get("/api/v1/sessions/{session_id}/campaign")
+    def campaign_snapshot(request: Request, session_id: str):
+        """Where the campaign stands. Answers for a session that has none."""
+        from .campaign_api import snapshot
+        return _camp(snapshot, _session_or_404(request, session_id))
+
+    @app.post("/api/v1/sessions/{session_id}/campaign")
+    def campaign_create(request: Request, session_id: str,
+                        body: CampaignCreateRequest):
+        """Make a session that predates the campaign layer into one."""
+        from .campaign_api import create
+        return _camp(create, _session_or_404(request, session_id),
+                     title=body.title, objective=body.objective)
+
+    @app.patch("/api/v1/sessions/{session_id}/campaign")
+    def campaign_set_meta(request: Request, session_id: str,
+                          body: CampaignMetaRequest):
+        from .campaign_api import set_meta
+        return _camp(set_meta, _session_or_404(request, session_id),
+                     body.model_dump())
+
+    @app.get("/api/v1/sessions/{session_id}/campaign/questions")
+    def campaign_questions(request: Request, session_id: str,
+                           limit: Optional[int] = None):
+        """The three trays: unplaced data, needs review, planned and not run."""
+        from .campaign_api import PAGE, questions
+        return _camp(questions, _session_or_404(request, session_id),
+                     limit if limit is not None else PAGE)
+
+    @app.get("/api/v1/sessions/{session_id}/campaign/records/{kind}")
+    def campaign_browse(request: Request, session_id: str, kind: str,
+                        limit: Optional[int] = None, offset: int = 0):
+        from .campaign_api import PAGE, browse
+        return _camp(browse, _session_or_404(request, session_id), kind,
+                     limit if limit is not None else PAGE, offset)
+
+    @app.get("/api/v1/sessions/{session_id}/campaign/record/{record_id}")
+    def campaign_record(request: Request, session_id: str, record_id: str):
+        """One record and what is attached to it, lineage both ways."""
+        from .campaign_api import record
+        return _camp(record, _session_or_404(request, session_id), record_id)
+
+    @app.post("/api/v1/sessions/{session_id}/campaign/link")
+    def campaign_link(request: Request, session_id: str,
+                      body: CampaignLinkRequest):
+        """Place a record — what makes the unplaced tray actionable."""
+        from .campaign_api import link
+        return _camp(link, _session_or_404(request, session_id),
+                     body.record_id, body.to_id, body.field)
+
+    @app.post("/api/v1/sessions/{session_id}/campaign/revise")
+    def campaign_revise(request: Request, session_id: str,
+                        body: CampaignReviseRequest):
+        """Correct a record, and clear a review an agent asked for."""
+        from .campaign_api import revise
+        return _camp(revise, _session_or_404(request, session_id),
+                     body.record_id, body.changes)
+
+    @app.get("/api/v1/sessions/{session_id}/campaign/notebook")
+    def campaign_notebook(request: Request, session_id: str):
+        """The narrative the person writes, and the notebook files ingest read."""
+        from .campaign_api import notebook
+        return _camp(notebook, _session_or_404(request, session_id))
+
+    @app.put("/api/v1/sessions/{session_id}/campaign/notebook")
+    def campaign_notebook_write(request: Request, session_id: str,
+                                body: CampaignNotebookRequest):
+        from .campaign_api import write_notebook
+        return _camp(write_notebook, _session_or_404(request, session_id),
+                     body.text, append=body.append)
+
+    @app.get("/api/v1/sessions/{session_id}/campaign/tables")
+    def campaign_tables(request: Request, session_id: str):
+        from .campaign_api import tables
+        return _camp(tables, _session_or_404(request, session_id))
+
+    @app.post("/api/v1/sessions/{session_id}/campaign/query")
+    def campaign_query(request: Request, session_id: str,
+                       body: CampaignQueryRequest):
+        """One SELECT over the derived index; the index's own refusal."""
+        from .campaign_api import PAGE, query
+        return _camp(query, _session_or_404(request, session_id), body.sql,
+                     body.limit if body.limit is not None else PAGE)
+
+    @app.post("/api/v1/sessions/{session_id}/campaign/ingest")
+    def campaign_ingest(request: Request, session_id: str,
+                        body: CampaignIngestRequest):
+        """Read the inbox. `apply: false` (the default) writes nothing."""
+        from .campaign_api import ingest_apply, ingest_scan
+        session = _session_or_404(request, session_id)
+        if body.apply:
+            return _camp(ingest_apply, session, body.source,
+                         include_unresolved=body.include_unresolved,
+                         ask_threshold=body.ask_threshold)
+        return _camp(ingest_scan, session, body.source,
+                     ask_threshold=body.ask_threshold)
 
     # ── tools / MCP ──────────────────────────────────────────────
 

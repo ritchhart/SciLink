@@ -17,6 +17,8 @@ Tools are constructed fresh per call (StructureGenerator's per-call
 import glob
 import json
 from scilink.utils import path_fence as _path_fence
+from scilink.campaign.guard import (write_refusal
+                                    as _campaign_write_refusal)
 import logging
 import os
 import re
@@ -1818,6 +1820,9 @@ class SimulationOrchestratorTools:
             replace exact text snippets, one old/new pair or a batched `edits`
             list applied atomically. For retuning several coupled parameters,
             use apply_input_adjustments instead."""
+            refusal = _campaign_write_refusal(path)
+            if refusal:
+                return refusal
             print(f"  ⚡ Tool: Editing file '{path}'...")
             try:
                 from ...utils.file_edit import (apply_surgical_edits,
@@ -1907,6 +1912,10 @@ class SimulationOrchestratorTools:
         def rename_file(path: str, new_name: str, copy: bool = False) -> str:
             """Byte-exact rename (or copy) of a generated file within its own
             directory — the content never passes through the model."""
+            refusal = (_campaign_write_refusal(new_name)
+                       or (None if copy else _campaign_write_refusal(path)))
+            if refusal:
+                return refusal
             print(f"  ⚡ Tool: {'Copying' if copy else 'Renaming'} "
                   f"'{path}' → '{new_name}'...")
             try:
@@ -1970,6 +1979,9 @@ class SimulationOrchestratorTools:
             """Save text content (reports, notes, small scripts) to a NEW file
             in the session directory. Use edit_file to change an existing
             file; use append_file to grow a large file in chunks."""
+            refusal = _campaign_write_refusal(filename)
+            if refusal:
+                return refusal
             print(f"  ⚡ Tool: Saving file '{filename}'...")
 
             # Sanitise: strip path separators from filename to prevent traversal.
@@ -2035,6 +2047,9 @@ class SimulationOrchestratorTools:
             """Append text content to a file in the session directory (created
             if it doesn't exist). Companion to save_file for chunked writes of
             large content."""
+            refusal = _campaign_write_refusal(filename)
+            if refusal:
+                return refusal
             print(f"  ⚡ Tool: Appending to file '{filename}'...")
 
             safe_name = Path(filename).name

@@ -26,6 +26,8 @@ import { LoginScreen } from "./components/LoginScreen";
 import { ToolsPanel } from "./components/ToolsPanel";
 import { SkillsPanel } from "./components/SkillsPanel";
 import { MemoryPanel } from "./components/MemoryPanel";
+import { CampaignPanel } from "./components/CampaignPanel";
+import { VOCAB } from "./vocabulary";
 
 interface SessionState {
   snapshot: SessionSnapshot | null;
@@ -202,7 +204,9 @@ export default function App() {
   const [busy, setBusy] = useState<string | null>(null); // init overlay text
   const [startError, setStartError] = useState<string | null>(null);
   const [serverStopped, setServerStopped] = useState(false);
-  const [tab, setTab] = useState<"chat" | "files" | "telemetry" | "tools" | "skills" | "memory">("chat");
+  const [tab, setTab] = useState<
+    "chat" | "files" | "campaign" | "telemetry" | "tools" | "skills" | "memory"
+  >("chat");
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   // Delegation the sidebar tree asked the Telemetry tab to expand.
   const [focusDelegation, setFocusDelegation] = useState<number | null>(null);
@@ -575,6 +579,13 @@ export default function App() {
               >
                 Files
               </button>
+              <button
+                className={tab === "campaign" ? "active" : ""}
+                onClick={() => setTab("campaign")}
+                title="The samples, experiments, data and results of this campaign — and your lab notebook"
+              >
+                {VOCAB.campaign.name}
+              </button>
               {mode === "meta" && (
                 <button
                   className={tab === "telemetry" ? "active" : ""}
@@ -616,6 +627,13 @@ export default function App() {
                 active={tab === "files"}
                 selectedPath={selectedFile}
                 onSelect={setSelectedFile}
+              />
+            </div>
+            <div className="tab-body" hidden={tab !== "campaign"}>
+              <CampaignPanel
+                sessionId={session.id}
+                active={tab === "campaign"}
+                filesVersion={state.filesVersion}
               />
             </div>
             <div className="tab-body" hidden={tab !== "skills"}>

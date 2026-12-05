@@ -1182,3 +1182,112 @@ button.primary:disabled:hover { background: var(--border-strong); }
 .vibe-slider input { flex: 1; accent-color: var(--accent); }
 .vibe-slider > span { min-width: 6.5em; }
 .vibe-slider output { min-width: 2ch; text-align: right; }
+
+/* ── Campaign tab ───────────────────────────────────────────────
+   The campaign panel's own namespace (camp-, nb-). It reuses the generic
+   blocks — .skills-panel for the scroll frame, .tools-section, .caption,
+   .data-table, .table-scroll, .error-banner — and adds only what a state
+   view needs: the counts strip, the three trays, and the notebook. */
+
+.camp-panel .tools-section h4 {
+  font-size: 13px; font-weight: 600; margin: 0 0 6px;
+  color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;
+}
+.camp-panel .tools-section h4 .link-btn { margin-left: 8px; text-transform: none; letter-spacing: 0; }
+
+.camp-views { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 2px; }
+.camp-views button { padding: 4px 12px; font-size: 13px; }
+.camp-views button.active { color: var(--accent); border-color: var(--accent); }
+.camp-views .camp-ingest { margin-left: auto; }
+
+/* The counts strip: the first thing read, so the number leads. */
+.camp-counts {
+  display: grid; gap: 8px; margin: 14px 0 20px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+.camp-count {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg-card); text-align: left; cursor: pointer;
+}
+.camp-count:hover { border-color: var(--accent); }
+.camp-count-n { font-size: 22px; font-weight: 600; line-height: 1.1; color: var(--text); }
+.camp-count-label { font-size: 12.5px; color: var(--text-muted); }
+.camp-progress { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.camp-status { font-size: 11px; color: var(--text-dim); }
+.camp-status-done, .camp-status-prepared { color: var(--teal); }
+.camp-status-planned { color: var(--text-muted); }
+.camp-status-abandoned { color: var(--danger); }
+
+/* The three trays, side by side: what is waiting is a shape, not a list. */
+.camp-trays {
+  display: grid; gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+}
+.camp-tray {
+  padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 8px;
+  background: var(--bg-card);
+}
+.camp-tray-clear { border-color: var(--border); opacity: 0.72; }
+.camp-tray-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.camp-tray-n {
+  font-size: 12px; border-radius: 10px; padding: 0 8px;
+  border: 1px solid var(--border-strong); color: var(--text-muted);
+}
+.camp-tray-rows { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12.5px; }
+.camp-tray-rows li { margin: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.camp-rows { list-style: none; margin: 4px 0 0; padding: 0; }
+.camp-row {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 5px 0; border-bottom: 1px solid var(--border); font-size: 13px;
+}
+.camp-row-name { flex: 1 1 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.camp-row-act { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.camp-row-act select { max-width: 220px; font-size: 12px; }
+
+.camp-results { list-style: none; margin: 0; padding: 0; }
+.camp-results li {
+  display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 13px;
+}
+.camp-result-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.camp-chip {
+  font-size: 11px; border-radius: 10px; padding: 0 7px;
+  border: 1px solid var(--border-strong); color: var(--text-muted);
+}
+
+.camp-folders { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.camp-folder {
+  display: flex; flex-direction: column; gap: 1px; padding: 8px 12px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card);
+  font-size: 13px;
+}
+
+.camp-kindbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.camp-kindbar button { padding: 3px 10px; font-size: 12.5px; }
+.camp-kindbar button.active { color: var(--accent); border-color: var(--accent); }
+.camp-pager { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+
+.camp-record .camp-fields { margin: 0 0 12px; font-size: 13px; }
+.camp-record .camp-fields > div { display: flex; gap: 10px; padding: 2px 0; }
+.camp-record dt { flex: 0 0 140px; color: var(--text-muted); }
+.camp-record dd { margin: 0; overflow-wrap: anywhere; }
+.camp-related { margin-top: 10px; font-size: 13px; }
+.camp-related ul { list-style: none; margin: 2px 0 0; padding: 0; }
+.camp-related li { padding: 1px 0; }
+
+.camp-sql, .nb-entry, .nb-text {
+  width: 100%; box-sizing: border-box; font-size: 13px;
+  background: var(--code-bg); color: var(--code-text);
+  border: 1px solid var(--code-border); border-radius: 8px; padding: 8px 10px;
+}
+.camp-sql { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.camp-schema { margin-top: 10px; }
+
+/* The notebook: prose, so the entry box is the comfortable one. */
+.nb-entry { font-family: inherit; line-height: 1.5; }
+.nb-text {
+  white-space: pre-wrap; overflow-wrap: anywhere; margin: 0;
+  max-height: 420px; overflow-y: auto; line-height: 1.5;
+}
+.nb-edit { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }

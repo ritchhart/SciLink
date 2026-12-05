@@ -3,7 +3,7 @@ their endpoints); requests get pydantic validation."""
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel
 
@@ -164,3 +164,44 @@ class MemoryApplyRequest(BaseModel):
 class MemoryCheckRequest(BaseModel):
     existing: str
     proposed: str
+
+
+# ── campaign (scilink/server/campaign_api.py) ────────────────────────
+
+class CampaignNotebookRequest(BaseModel):
+    text: str
+    append: bool = False
+
+
+class CampaignLinkRequest(BaseModel):
+    record_id: str
+    to_id: str
+    field: str = "sample_ids"
+
+
+class CampaignReviseRequest(BaseModel):
+    record_id: str
+    changes: Dict[str, Any]
+
+
+class CampaignMetaRequest(BaseModel):
+    title: Optional[str] = None
+    objective: Optional[str] = None
+    status: Optional[str] = None
+
+
+class CampaignCreateRequest(BaseModel):
+    title: str = ""
+    objective: str = ""
+
+
+class CampaignIngestRequest(BaseModel):
+    source: Optional[str] = None            # a folder inside the campaign
+    apply: bool = False                     # False = preview, writes nothing
+    include_unresolved: bool = True
+    ask_threshold: float = 0.5
+
+
+class CampaignQueryRequest(BaseModel):
+    sql: str
+    limit: Optional[int] = None

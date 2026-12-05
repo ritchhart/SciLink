@@ -272,6 +272,123 @@ export interface TelemetrySnapshot {
 }
 
 
+/** The campaign (GET /sessions/{id}/campaign — scilink/server/campaign_api.py,
+ *  over scilink/campaign/views.py; `scilink campaign --json` prints the same
+ *  dicts, so these types describe both surfaces). */
+export type CampaignKind = "batch" | "sample" | "experiment" | "datafile" | "result";
+
+export interface CampaignRecord {
+  id: string;
+  label?: string | null;
+  title?: string | null;
+  path?: string | null;
+  kind?: string | null;
+  status?: string | null;
+  source?: string | null;
+  batch_id?: string | null;
+  experiment_id?: string | null;
+  sample_ids?: string[];
+  derived_from?: string[];
+  needs_review?: boolean;
+  review_note?: string | null;
+  hypothesis?: string | null;
+  plan_iteration?: number | null;
+  verdict?: string | null;
+  created?: string | null;
+  [extra: string]: unknown;
+}
+
+export interface CampaignResultRow {
+  id: string; title: string | null; kind: string; path: string | null;
+  verdict: string | null; analysis_id: string | null;
+  n_samples: number; n_sources: number; created: string | null; is_figure: boolean;
+}
+
+export interface CampaignProgress {
+  total: number;
+  by_status: Record<string, number>;
+}
+
+export interface CampaignFolder {
+  name: string; path: string; exists: boolean; files: number;
+}
+
+/** `has_campaign: false` is a real answer, not an error: a session made
+ *  before the campaign layer has none and is offered one. */
+export interface CampaignSnapshot {
+  has_campaign: boolean;
+  message?: string;
+  session_dir?: string;
+  id?: string;
+  title?: string;
+  objective?: string;
+  status?: string;
+  created?: string | null;
+  updated?: string | null;
+  root?: string;
+  read_only?: boolean;
+  counts?: Record<CampaignKind, number>;
+  progress?: Record<string, CampaignProgress>;
+  open_questions?: { unplaced: number; needs_review: number; planned: number; total: number };
+  recent_results?: CampaignResultRow[];
+  notebook?: { exists: boolean; bytes: number; updated: string | null; lines: number };
+  folders?: Record<string, CampaignFolder>;
+}
+
+export interface CampaignQuestionRow {
+  id: string; kind: string | null; label: string; path: string | null;
+  status: string | null; note: string; plan_iteration: number | null;
+}
+
+export interface CampaignTray { total: number; rows: CampaignQuestionRow[] }
+
+export interface CampaignQuestions {
+  unplaced: CampaignTray; needs_review: CampaignTray; planned: CampaignTray; total: number;
+}
+
+export interface CampaignBrowse {
+  kind: CampaignKind; table: string; columns: string[];
+  total: number; offset: number; rows: CampaignRecord[];
+}
+
+export interface CampaignRecordView {
+  kind: string;
+  record: CampaignRecord;
+  related: Record<string, CampaignRecord | CampaignRecord[] | null>;
+}
+
+export interface CampaignNotebook {
+  path: string; exists: boolean; text: string; bytes: number;
+  updated: string | null; truncated: boolean; read_only: boolean;
+  ingested: { path: string; kind: string; id: string }[];
+  declared: string[];
+}
+
+export interface CampaignTables {
+  tables: Record<string, string[]>; available: boolean; error: string | null;
+}
+
+export interface CampaignIngestPlan {
+  source: string;
+  summary: {
+    files: number; data: number; by_evidence: Record<string, number>;
+    other: Record<string, number>; schema_requests: string[]; blocked: boolean;
+  };
+  blocked: boolean;
+  block_question: string | null;
+  schema_requests: string[];
+  files: {
+    name: string; path: string; file_class: string | null; kind: string | null;
+    evidence: string; batch_label: string | null; n_samples: number;
+  }[];
+}
+
+export interface CampaignIngestResult {
+  written: Record<string, number> | null;
+  plan: CampaignIngestPlan;
+  snapshot: CampaignSnapshot;
+}
+
 /** Persistent memory (GET /memory and friends — scilink/server/memory_api.py). */
 export interface MemoryEvidence {
   session: string | null; adapted: boolean; at: string | null;
@@ -763,6 +880,67 @@ export const api = {
     id: string,
     dirs: { knowledge?: string; code?: string; data?: string },
   ) => req<{ applied: Record<string, string> }>(`/sessions/${id}/plan_dirs`, json(dirs)),
+
+  // ── the campaign (one per session, beside it as campaign.json) ──
+  campaign: (id: string) => req<CampaignSnapshot>(`/sessions/${id}/campaign`),
+
+  campaignCreate: (id: string, body: { title?: string; objective?: string }) =>
+    req<CampaignSnapshot>(`/sessions/${id}/campaign`, json(body)),
+
+  campaignSetMeta: (id: string, body: { title?: string; objective?: string; status?: string }) =>
+    req<CampaignSnapshot>(`/sessions/${id}/campaign`, { ...json(body), method: "PATCH" }),
+
+  campaignQuestions: (id: string, limit?: number) =>
+    req<CampaignQuestions>(
+      `/sessions/${id}/campaign/questions${limit ? `?limit=${limit}` : ""}`,
+    ),
+
+  campaignBrowse: (id: string, kind: CampaignKind, limit = 50, offset = 0) =>
+    req<CampaignBrowse>(
+      `/sessions/${id}/campaign/records/${kind}?limit=${limit}&offset=${offset}`,
+    ),
+
+  campaignRecord: (id: string, recordId: string) =>
+    req<CampaignRecordView>(
+      `/sessions/${id}/campaign/record/${encodeURIComponent(recordId)}`,
+    ),
+
+  campaignLink: (id: string, recordId: string, toId: string, field = "sample_ids") =>
+    req<{ record: CampaignRecord; questions: CampaignQuestions }>(
+      `/sessions/${id}/campaign/link`,
+      json({ record_id: recordId, to_id: toId, field }),
+    ),
+
+  campaignRevise: (id: string, recordId: string, changes: Record<string, unknown>) =>
+    req<{ record: CampaignRecord; questions: CampaignQuestions }>(
+      `/sessions/${id}/campaign/revise`,
+      json({ record_id: recordId, changes }),
+    ),
+
+  campaignNotebook: (id: string) =>
+    req<CampaignNotebook>(`/sessions/${id}/campaign/notebook`),
+
+  // The one campaign file this surface writes; every agent is refused it.
+  campaignNotebookSave: (id: string, text: string, append = false) =>
+    req<CampaignNotebook>(`/sessions/${id}/campaign/notebook`, {
+      ...json({ text, append }),
+      method: "PUT",
+    }),
+
+  campaignTables: (id: string) => req<CampaignTables>(`/sessions/${id}/campaign/tables`),
+
+  campaignQuery: (id: string, sql: string, limit?: number) =>
+    req<{ rows: Record<string, unknown>[]; count: number; columns: string[] }>(
+      `/sessions/${id}/campaign/query`,
+      json({ sql, limit: limit ?? null }),
+    ),
+
+  // apply: false (the default) writes nothing — it is the preview.
+  campaignIngest: (id: string, body: { source?: string | null; apply?: boolean; include_unresolved?: boolean }) =>
+    req<CampaignIngestPlan | CampaignIngestResult>(
+      `/sessions/${id}/campaign/ingest`,
+      json({ include_unresolved: true, apply: false, ...body }),
+    ),
 
   fetchFileText: async (id: string, relPath: string) => {
     const r = await fetch(api.fileUrl(id, relPath));

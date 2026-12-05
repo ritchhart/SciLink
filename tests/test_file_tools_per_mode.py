@@ -159,3 +159,87 @@ def test_planning_save_keeps_deliverable_and_gets_backup(tmp_path):
     assert entries["brief.md"]["deliverable"] is True
     r = json.loads(t.execute_tool("read_file", file_path=str(tmp_path / "brief.md")))
     assert r["content"] == "# v2\n"
+
+
+# ── the campaign's own files: refused in every mode ──────────────
+
+def _writers(tool_set, mode):
+    """(name, kwargs) for each write tool, with the file named as its arg."""
+    name = "notebook.md"
+    if mode == "planning":
+        return [("save_file", {"filename": name, "content": "x"}),
+                ("append_file", {"filename": name, "content": "x"}),
+                ("edit_file", {"path": name, "old_text": "a", "new_text": "b"}),
+                ("rename_file", {"path": "notes.md", "new_name": name})]
+    return [("save_file", {"filename": name, "content": "x"}),
+            ("append_file", {"filename": name, "content": "x"}),
+            ("edit_file", {"path": name, "old_text": "a", "new_text": "b"}),
+            ("rename_file", {"path": "notes.md", "new_name": name})]
+
+
+@pytest.mark.parametrize("mode", ["analysis", "sim", "planning"])
+def test_the_notebook_is_read_only_to_every_mode(tmp_path, mode):
+    """The lab notebook is the person's record and the ingest layer's ground
+    truth about what a file means. A note nobody wrote cannot be told from
+    one they did, so every write tool in every mode declines it — one guard
+    (scilink/campaign/guard.py), not one per orchestrator."""
+    from scilink.campaign import store
+
+    store.init(tmp_path, "Guard_Campaign_120526")
+    (tmp_path / "notes.md").write_text("a\n", encoding="utf-8")
+    tools = {"analysis": _analysis_tools, "sim": _sim_tools,
+             "planning": _planning_tools}[mode](tmp_path)
+    run = (tools.execute_tool if mode == "planning"
+           else (lambda n, **kw: tools.functions_map[n](**kw)))
+
+    for name, kwargs in _writers(tools, mode):
+        r = json.loads(run(name, **kwargs))
+        assert r["status"] == "declined", f"{mode}.{name} wrote the notebook"
+        assert "nobody wrote" in r["message"], f"{mode}.{name}: no reason given"
+    # Untouched on disk: not even created by the attempts.
+    assert not (tmp_path / store.NOTEBOOK_FILE).exists()
+
+
+@pytest.mark.parametrize("mode", ["analysis", "sim", "planning"])
+def test_the_campaign_document_is_refused_too(tmp_path, mode):
+    from scilink.campaign import store
+
+    camp = store.init(tmp_path, "Guard_Campaign_120526")
+    before = camp.path.read_text(encoding="utf-8")
+    tools = {"analysis": _analysis_tools, "sim": _sim_tools,
+             "planning": _planning_tools}[mode](tmp_path)
+    run = (tools.execute_tool if mode == "planning"
+           else (lambda n, **kw: tools.functions_map[n](**kw)))
+    r = json.loads(run("save_file", filename=store.CAMPAIGN_FILE, content="{}"))
+    assert r["status"] == "declined" and "campaign_register" in r["message"]
+    assert camp.path.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("mode", ["analysis", "sim", "planning"])
+def test_an_ordinary_file_is_still_written(tmp_path, mode):
+    """The guard matches two names, not a pattern: `my_notebook.md` is the
+    agent's own file and must still be writable."""
+    tools = {"analysis": _analysis_tools, "sim": _sim_tools,
+             "planning": _planning_tools}[mode](tmp_path)
+    run = (tools.execute_tool if mode == "planning"
+           else (lambda n, **kw: tools.functions_map[n](**kw)))
+    r = json.loads(run("save_file", filename="my_notebook.md", content="ok\n"))
+    assert r["status"] == "success"
+
+
+@pytest.mark.parametrize("mode", ["analysis", "sim", "planning"])
+def test_a_copy_of_a_campaign_file_is_allowed(tmp_path, mode):
+    """Copying one out is reading it under another name; moving it, or naming
+    something over it, is what the guard is for."""
+    from scilink.campaign import store
+
+    store.init(tmp_path, "Guard_Campaign_120526")
+    (tmp_path / store.NOTEBOOK_FILE).write_text("# Monday\n", encoding="utf-8")
+    tools = {"analysis": _analysis_tools, "sim": _sim_tools,
+             "planning": _planning_tools}[mode](tmp_path)
+    run = (tools.execute_tool if mode == "planning"
+           else (lambda n, **kw: tools.functions_map[n](**kw)))
+    r = json.loads(run("rename_file", path=store.NOTEBOOK_FILE,
+                       new_name="notebook_copy.md", copy=True))
+    assert r["status"] == "success"
+    assert (tmp_path / store.NOTEBOOK_FILE).read_text() == "# Monday\n"

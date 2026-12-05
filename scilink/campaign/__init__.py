@@ -35,8 +35,8 @@ it did. The web UI is the last stage.
 
 from __future__ import annotations
 
-from . import (ids, index, ingest, plans, readers, runs, schema, store, tools,
-               views)
+from . import (guard, ids, index, ingest, plans, readers, runs, schema, store,
+               tools, views)
 from .ingest import IngestBlocked, IngestPlan, Proposal
 from .schema import (BATCH, DATAFILE, EXPERIMENT, KINDS, RESULT, SAMPLE,
                      SchemaError, validate)
@@ -49,6 +49,6 @@ __all__ = [
     "Campaign", "CampaignError", "IngestBlocked", "IngestPlan", "Proposal",
     "ReadOnlyCampaign", "SchemaError",
     "campaign_path", "discover", "ensure_campaign", "exists", "find_campaign",
-    "ids", "index", "ingest", "init", "open_campaign", "plans", "readers",
-    "runs", "schema", "store", "tools", "validate", "views",
+    "guard", "ids", "index", "ingest", "init", "open_campaign", "plans",
+    "readers", "runs", "schema", "store", "tools", "validate", "views",
 ]
