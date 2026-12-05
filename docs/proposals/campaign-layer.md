@@ -9,15 +9,16 @@ with `--json` on every read command, the five agent tools on all four
 orchestrators, automatic adoption and planned-row registration on the
 orchestrators' own paths, a session directory created AS a campaign, thirteen
 endpoints in `scilink/server/campaign_api.py`, a Campaign tab over them, and
-241 tests across `tests/test_campaign_store.py`,
+270 tests across `tests/test_campaign_store.py`,
 `tests/test_campaign_ingest.py`, `tests/test_campaign_stage3.py`,
-`tests/test_campaign_stage4.py`, `tests/test_campaign_stage5.py` and
-`tests/test_campaign_stage6.py` — each
+`tests/test_campaign_stage4.py`, `tests/test_campaign_stage5.py`,
+`tests/test_campaign_stage6.py` and `tests/test_campaign_stage7.py` — each
 stage checked against the campaign below; see "What the schema check against
 the real campaign showed", "What ingest did to the real notebook folder",
 "What adoption did to the agents' own outputs", "What stage 4 did on a
-mirror of the real session", "What stage 5 measured" and "What driving the
-panel showed". Two claims in
+mirror of the real session", "What stage 5 measured", "What driving the
+panel showed" and "What the first driven session asked for" (typed ids,
+per-kind columns and the record's file pane, after a person used it). Two claims in
 the original draft were WRONG and are corrected in place where they were
 made, with what was measured instead: the stage-4 derive-directory fix (it
 was already on `main`) and `files_produced` becoming ids (it must not).
@@ -818,6 +819,79 @@ writers with `notebook.md` on all three modes' real tool objects and asserts
 the decline, that an ordinary `my_notebook.md` still writes (the guard matches
 two names, not a pattern), and that copying the notebook OUT is allowed —
 reading it under another name is not writing it.
+
+## What the first driven session asked for
+
+Six changes after a person used the panel on their own campaign
+(2026-12-05). Three are a word and two columns; three are load-bearing and
+are recorded here because each settles a rule rather than a pixel.
+
+**Ids carry a kind letter, and optionally the label.** A batch id starts
+with ``B`` and a sample id with ``S`` — the two kinds a person writes on a
+plate, a vial and a glove, so a sample id pasted into a batch field looks
+wrong immediately. The other three stay unmarked rather than spending a
+character on a distinction nobody transcribes. Both letters are in the
+alphabet, so a prefixed id is an ORDINARY record id: nothing validates
+differently and every id minted before this stays valid.
+
+``id_style`` on the document chooses how the rest is drawn — ``random`` (the
+original) or ``reflect``, which spends up to four characters on the record's
+own label (``A1`` -> ``SA1…``, ``Plate 12`` -> ``BP1AT…``). It is a property
+of the CAMPAIGN, not of the caller that happens to add a record, because
+ids that change shape halfway through a campaign are worse than either
+choice. ``reflect`` trades randomness for legibility — three random
+characters per stem, not eight — so minting walks progressively shorter
+stems and ends at a pure random draw; uniqueness stays CHECKED against the
+campaign, never argued. A label that folds to nothing (an em dash, an
+emoji) falls back to a random tail for that record alone. The fold is
+Crockford's, so ``L`` becomes ``1`` and ``O`` becomes ``0``: ``well-H12``
+reads as ``WE11``, which is the hand-copy safety the alphabet is for.
+
+**A column a kind does not have is not shown.** ``kind`` is declared on a
+datafile and a result only, so the browser's fixed five columns left it
+empty under batches and samples — which reads as missing data rather than as
+a field that does not exist, and was reported as exactly that ("probably an
+artifact of this being an adopted session"). It was neither: the ingest
+agent cannot set ``kind`` on a batch, and the store would refuse the record
+if it tried. ``views.display_columns`` now decides per kind — the
+classifying column is ``status`` for the three kinds with a lifecycle and
+``kind`` for the two with a type — because which fields exist is a schema
+fact and belongs in the view, not in a surface. ``created`` joined the set
+for every kind.
+
+**A record shows its file, through the Files tab's own preview.** A result
+that is a figure, a table, a report or a script is shown in the record page
+rather than left as a path to go and find. Two decisions:
+
+- **One preview stack.** ``FilePreview``'s dispatcher is exported and
+  reused, so images, csv/tsv/xlsx, markdown, json, code, npy arrays and
+  structures all render here exactly as they do under Files, and a format
+  added to one is added to both. SVG was missing from the image list and is
+  now in it (drawn through ``<img>``, which does not execute script inside
+  an SVG — the inline, ``<object>`` and ``<iframe>`` routes do and are not
+  used).
+- **One path fence.** ``campaign/record/{id}/file`` returns METADATA only;
+  the bytes come from the session's existing ``/files`` route through the
+  session-relative ``rel``. The endpoint is keyed on a RECORD ID, never on a
+  path the caller names, so the only reachable files are the ones the
+  document already registers, inside the session. A registered path outside
+  it — which is normal for an adopted campaign, and is what a hand-edited
+  document could name — is reported with its path and is not served. The
+  view returns facts (there or not, how big, fetchable or not) and no
+  "this is an image" field: a second classifier beside the frontend's
+  extension dispatcher is the duplication ``views.py`` exists to prevent.
+
+Found only by driving it, each now fixed: a relative path in a record
+resolved against the process CWD rather than the campaign (it would have
+pointed anywhere a server was started from); a ``table-layout: fixed`` rule
+for the browse table also hit a previewed CSV and squeezed its 43 columns
+into slivers; and "Back" returned to the first page instead of the page it
+was opened from, which is the one thing a button called Back must not do.
+The view labels ("Status", "Records", "Waiting") were spelled in the
+``.tsx`` while the notebook's and query's came from the vocabulary — which
+is how a rename reaches one surface and not the other, so all five now live
+in ``vocabulary.CAMPAIGN["views"]`` and a test asserts the panel holds none
+of its own.
 
 ## The UI: status before schema
 

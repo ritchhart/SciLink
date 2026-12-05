@@ -258,11 +258,18 @@ class Campaign:
                      for k in schema.KINDS}
             minted: List[str] = []
             problems: List[str] = []
+            style = doc.get("id_style") or ids.STYLE_RANDOM
             for record in incoming:
                 record.setdefault("created", _now())
                 if not record.get("id"):
                     taken = set().union(*known.values()) if known else set()
-                    record["id"] = ids.mint(taken | set(minted))
+                    # The kind letter and the label shape the id; uniqueness
+                    # is still checked against every id in the campaign, so
+                    # a crowded label space costs draws, never correctness.
+                    record["id"] = ids.mint(
+                        taken | set(minted), kind=kind, style=style,
+                        label=str(record.get("label") or record.get("title")
+                                  or Path(str(record.get("path") or "")).stem))
                 if kind in schema.DEFAULT_STATUS:
                     record.setdefault("status", schema.DEFAULT_STATUS[kind])
                 # A record may reference one added in the same call.
@@ -327,13 +334,18 @@ class Campaign:
         return self.update(current["id"], {field: have}, kind=current["_kind"])
 
     def set_meta(self, **changes: Any) -> Dict[str, Any]:
-        """Change campaign-level fields (title, objective, status, notebooks)."""
+        """Change campaign-level fields (title, objective, status, ids, notebooks)."""
         self._refuse_if_read_only("update")
-        allowed = {"title", "objective", "status", "notebook_paths"}
+        allowed = {"title", "objective", "status", "id_style", "notebook_paths"}
         unknown = set(changes) - allowed
         if unknown:
             raise CampaignError(f"Campaign has no field(s) {', '.join(sorted(unknown))}; "
                                 f"settable: {', '.join(sorted(allowed))}.")
+        if "id_style" in changes and not ids.is_style(changes["id_style"]):
+            raise CampaignError(
+                f"'{changes['id_style']}' is not an id style "
+                f"({', '.join(ids.STYLES)}). Records already minted keep "
+                "their ids either way; this is for the next ones.")
         with path_lock(self.path, label=f"campaign {self.root.name}"):
             doc = self.document()
             doc.update(changes)

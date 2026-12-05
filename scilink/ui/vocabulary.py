@@ -164,6 +164,31 @@ CAMPAIGN = {
             "blurb": "Something derived from the data: a figure, a table, a report",
         },
     },
+    # The panel's five views. These were spelled in the panel itself, which
+    # is what this file exists to prevent: renaming "Status" to "Summary"
+    # should be one word in one place, not a search through a .tsx.
+    # ``trays`` carries a count in the surface, so the word is the stem.
+    "views": {
+        "status": "Summary",
+        "trays": "Waiting",
+        "browse": "Records",
+        "notebook": "Lab notebook",
+        "query": "Query",
+    },
+    # Opening one record. ``back`` leaves the record and returns to the list
+    # it was opened from — a button above the name, not a close link beside
+    # it, because the record is a page here rather than a dismissable card.
+    "record": {
+        "back": "Back",
+        "fields": "Fields",
+        "related": "Related",
+        "preview": "Preview",
+        "no_path": "This record names no file.",
+        "missing": "The file this record names is not on disk.",
+        "outside": ("The file is registered outside this campaign, so it is "
+                    "not served here. Its path is above."),
+        "unsupported": "No inline preview for this kind of file.",
+    },
     # Record statuses, as the schema spells them (campaign/schema.py).
     "statuses": {
         "planned": "planned",
@@ -193,6 +218,25 @@ CAMPAIGN = {
             "one": "planned batch or experiment with nothing run",
             "many": "planned batches and experiments with nothing run",
             "empty": "Nothing is planned and waiting.",
+        },
+    },
+    # How a new record's id is minted (campaign/ids.py). A campaign-level
+    # choice, because ids are transcribed by hand off vials and plates and a
+    # campaign whose ids change shape halfway through is worse than either.
+    "ids": {
+        "title": "Record ids",
+        "blurb": ("Batch ids start with B and sample ids with S. Existing "
+                  "records keep the ids they were minted with."),
+        "styles": {
+            "random": {
+                "label": "Random",
+                "blurb": "Eight characters, no resemblance to the label",
+            },
+            "reflect": {
+                "label": "Reflect the label",
+                "blurb": ("Up to four characters of the label, then random — "
+                          "A1 becomes SA1…"),
+            },
         },
     },
     "questions_empty": "Nothing is waiting on you.",

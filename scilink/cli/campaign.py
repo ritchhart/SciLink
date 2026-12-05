@@ -12,8 +12,10 @@ and diffed without the app.
     scilink campaign questions                # what is waiting on you
     scilink campaign browse <kind> [--limit N] [--offset N]
     scilink campaign get <record id>          # a record and what is attached
+    scilink campaign file <record id>         # the file it names, on disk now
     scilink campaign notebook [--set FILE|-] [--append]
     scilink campaign set [--title T] [--objective O] [--status S]
+                         [--id-style random|reflect]
     scilink campaign add <kind> --label L     # a batch, sample, experiment, ...
     scilink campaign link <record id> <other id> --field sample_ids
     scilink campaign ingest [--apply]         # read notebook/, propose links
@@ -200,6 +202,37 @@ def _browse(camp, args) -> int:
 
 # ── get ───────────────────────────────────────────────────────────────────
 
+def _file(camp, args) -> int:
+    """The file a record names — where it is and whether it is still there.
+
+    The same view the web panel's preview pane reads
+    (``views.file_view``), so what the two say about a file cannot differ.
+    Here it prints facts and the path; there it renders the file.
+    """
+    from scilink.campaign import views
+
+    view = views.file_view(camp, args.record_id, base=camp.root)
+    if view is None:
+        print(f"❌ No record '{args.record_id}' in {camp.path}.", file=sys.stderr)
+        return 1
+    if _emit(view, args.json):
+        return 0
+    words = V.record_kind(view["kind"])
+    print(f"{words['emoji']} {words['one']} {view['id']}  —  {_clip(view['title'], 60)}")
+    if not view["path"]:
+        print(f"   {V.CAMPAIGN['record']['no_path']}")
+        return 0
+    print(f"   {view['path']}")
+    if not view["exists"]:
+        print(f"   ❌ {V.CAMPAIGN['record']['missing']}")
+        return 1
+    size = view["size"]
+    human = (f"{size} B" if size < 1024 else f"{size / 1024:.1f} KB"
+             if size < 1024 * 1024 else f"{size / 1024 / 1024:.1f} MB")
+    print(f"   {human}" + (f" · .{view['ext']}" if view["ext"] else ""))
+    return 0
+
+
 def _get(camp, args) -> int:
     from scilink.campaign import views
 
@@ -370,8 +403,8 @@ def _checkpoints(start) -> list:
 
 
 def main():
-    from scilink.campaign import (CampaignError, SchemaError, discover, index,
-                                  init, schema, views)
+    from scilink.campaign import (CampaignError, SchemaError, discover, ids,
+                                  index, init, schema, views)
     from scilink.campaign.ingest import IngestBlocked
 
     parser = argparse.ArgumentParser(prog="scilink campaign", description=__doc__,
@@ -410,6 +443,9 @@ def main():
     p_set.add_argument("--title")
     p_set.add_argument("--objective")
     p_set.add_argument("--status")
+    p_set.add_argument("--id-style", dest="id_style", choices=ids.STYLES,
+                       help="how NEW record ids are minted; records already "
+                            "minted keep theirs")
 
     p_add = sub.add_parser("add", help="add a record")
     p_add.add_argument("kind", choices=list(schema.KINDS))
@@ -422,6 +458,9 @@ def main():
 
     p_get = sub.add_parser("get", help="one record and what is attached to it")
     p_get.add_argument("record_id")
+
+    p_file = sub.add_parser("file", help="the file a record names")
+    p_file.add_argument("record_id")
 
     p_link = sub.add_parser("link", help="append an id to a list-valued field")
     p_link.add_argument("record_id")
@@ -508,9 +547,11 @@ def main():
         if args.action == "set":
             changes = {k: v for k, v in (("title", args.title),
                                          ("objective", args.objective),
-                                         ("status", args.status)) if v is not None}
+                                         ("status", args.status),
+                                         ("id_style", args.id_style)) if v is not None}
             if not changes:
-                print("Nothing to set. Pass --title, --objective or --status.")
+                print("Nothing to set. Pass --title, --objective, --status "
+                      "or --id-style.")
                 return 1
             doc = camp.set_meta(**changes)
             print(f"✅ {doc.get('id')}  —  {doc.get('title')}")
@@ -531,6 +572,9 @@ def main():
 
         if args.action == "get":
             return _get(camp, args)
+
+        if args.action == "file":
+            return _file(camp, args)
 
         if args.action == "link":
             record = camp.link(args.record_id, args.other_id, args.field)

@@ -1086,6 +1086,16 @@ def create_app(session_root: Path, serve_frontend: bool = True,
         from .campaign_api import record
         return _camp(record, _session_or_404(request, session_id), record_id)
 
+    @app.get("/api/v1/sessions/{session_id}/campaign/record/{record_id}/file")
+    def campaign_record_file(request: Request, session_id: str, record_id: str):
+        """The file a record names: on disk now, and fetchable or not.
+
+        Metadata only. The bytes come from this session's `/files` route
+        through `rel`, so there is one path fence and one preview stack.
+        """
+        from .campaign_api import record_file
+        return _camp(record_file, _session_or_404(request, session_id), record_id)
+
     @app.post("/api/v1/sessions/{session_id}/campaign/link")
     def campaign_link(request: Request, session_id: str,
                       body: CampaignLinkRequest):

@@ -27,9 +27,10 @@ samples does not depend on which surface asked.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from . import index, schema
+from . import ids, index, schema
 from .store import NOTEBOOK_DIR, OUTPUTS_DIR, Campaign
 
 #: Rows a list view returns unless asked otherwise.
@@ -55,6 +56,9 @@ def status_view(campaign: Campaign, *, recent: int = RECENT) -> Dict[str, Any]:
         "title": doc.get("title") or doc.get("id"),
         "objective": doc.get("objective") or "",
         "status": doc.get("status") or "active",
+        # Absent in a document written before the field existed, and that
+        # reads correctly: random is what those ids were minted with.
+        "id_style": doc.get("id_style") or ids.STYLE_RANDOM,
         "created": doc.get("created"),
         "updated": doc.get("updated"),
         "root": str(campaign.root),
@@ -112,10 +116,26 @@ def browse_view(campaign: Campaign, kind: str, *, limit: int = PAGE,
         "kind": kind,
         "table": schema.TABLE[kind],
         "columns": list(schema.known_fields(kind)),
+        "display_columns": display_columns(kind),
         "total": len(rows),
         "offset": start,
         "rows": page,
     }
+
+
+def display_columns(kind: str) -> List[str]:
+    """The columns a list view shows for ``kind``, in order.
+
+    Decided here rather than in a surface, because which columns APPLY is a
+    schema fact: ``kind`` is declared on a datafile and a result only, and a
+    browser that showed it for every kind left an empty column under
+    batches and samples — which reads as missing data rather than as a
+    field that does not exist. The classifying column is therefore
+    ``status`` for the three kinds with a lifecycle and ``kind`` for the two
+    with a type.
+    """
+    classifier = "status" if kind in schema.STATUS else "kind"
+    return ["id", "name", "created", classifier, "links"]
 
 
 def record_view(campaign: Campaign, record_id: str) -> Optional[Dict[str, Any]]:
@@ -171,6 +191,85 @@ def record_view(campaign: Campaign, record_id: str) -> Optional[Dict[str, Any]]:
         out["related"]["derives"] = [
             _result_row(r) for r in doc.get(schema.TABLE[schema.RESULT]) or []
             if record["id"] in (r.get("derived_from") or ())]
+    return out
+
+
+def file_view(campaign: Campaign, record_id: str, *,
+              base: Any = None) -> Optional[Dict[str, Any]]:
+    """The file a record names: whether it is there, and whether it is ours.
+
+    A datafile row and most result rows carry a ``path``, which is the whole
+    point of the campaign — a number a reviewer doubts leads back to the
+    file behind it. A surface that shows a record should be able to show the
+    file, so this reports the facts needed to do that and nothing more:
+
+    ``exists`` / ``size`` / ``mtime``   the file as it is on disk now, since
+        a record is an index entry and the file may have been moved since
+    ``ext``                             the extension, lower-cased, no dot
+    ``rel``                             the path relative to ``base``, when
+        it is inside it — which is what a path-fenced file route takes
+    ``served``                          whether a surface may fetch it
+
+    **Facts, not a rendering decision.** There is no "this is an image"
+    field: the surface that renders already classifies extensions (the web
+    UI's preview dispatcher does), and a second classifier here would be
+    the duplication this module exists to prevent.
+
+    ``served`` is false for a file registered outside ``base``, which is a
+    normal state and not an error: a campaign adopted from another session
+    cites that session's files, and a hand-edited document can name
+    anything at all. Nothing outside the area a surface is fenced on is
+    offered for fetching, so an id a record happens to carry can never make
+    an arbitrary file readable.
+    """
+    record = campaign.get(record_id)
+    if record is None:
+        return None
+    text = str(record.get("path") or "")
+    name = Path(text).name
+    out: Dict[str, Any] = {
+        "id": record.get("id"),
+        "kind": record.get("_kind"),
+        "title": record.get("title") or record.get("label") or name,
+        "path": text,
+        "name": name,
+        "ext": Path(text).suffix.lower().lstrip("."),
+        "exists": False,
+        "size": 0,
+        "mtime": None,
+        "rel": None,
+        "served": False,
+        "reason": None,
+    }
+    if not text:
+        out["reason"] = "no_path"
+        return out
+    path = Path(text).expanduser()
+    # A relative path in a record is relative to the CAMPAIGN, not to
+    # whatever directory the reader happens to be running in: `outputs/x.csv`
+    # written by the CLI from the campaign root must resolve the same way for
+    # a web server started somewhere else entirely.
+    if not path.is_absolute():
+        path = campaign.root / path
+    try:
+        resolved = path.resolve()
+        if resolved.is_file():
+            stat = resolved.stat()
+            out["exists"] = True
+            out["size"] = stat.st_size
+            out["mtime"] = stat.st_mtime
+    except OSError:
+        pass                    # an unreadable path is simply not served
+    if not out["exists"]:
+        out["reason"] = "missing"
+        return out
+    if base:
+        root = Path(str(base)).expanduser().resolve()
+        if root == resolved or root in resolved.parents:
+            out["rel"] = str(resolved.relative_to(root))
+            out["served"] = True
+    if not out["served"]:
+        out["reason"] = "outside"
     return out
 
 

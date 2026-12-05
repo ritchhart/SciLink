@@ -323,6 +323,8 @@ export interface CampaignSnapshot {
   title?: string;
   objective?: string;
   status?: string;
+  /** How ids for NEW records are minted: "random" | "reflect". */
+  id_style?: string;
   created?: string | null;
   updated?: string | null;
   root?: string;
@@ -348,7 +350,23 @@ export interface CampaignQuestions {
 
 export interface CampaignBrowse {
   kind: CampaignKind; table: string; columns: string[];
+  /** Which columns to show, in order — the view decides, not the panel:
+   *  `kind` exists on a datafile and a result only. */
+  display_columns: string[];
   total: number; offset: number; rows: CampaignRecord[];
+}
+
+/** The file a record names (`.../record/{id}/file`). Facts only — the panel
+ *  classifies the extension, as the Files tab already does. `rel` is the
+ *  session-relative path the `/files` route takes; `served` is false for a
+ *  file registered outside the session, which is normal for an adopted
+ *  campaign and is explained by `reason`. */
+export interface CampaignFile {
+  id: string; kind: string; title: string;
+  path: string; name: string; ext: string;
+  exists: boolean; size: number; mtime: number | null;
+  rel: string | null; served: boolean;
+  reason: "no_path" | "missing" | "outside" | null;
 }
 
 export interface CampaignRecordView {
@@ -887,7 +905,10 @@ export const api = {
   campaignCreate: (id: string, body: { title?: string; objective?: string }) =>
     req<CampaignSnapshot>(`/sessions/${id}/campaign`, json(body)),
 
-  campaignSetMeta: (id: string, body: { title?: string; objective?: string; status?: string }) =>
+  campaignSetMeta: (
+    id: string,
+    body: { title?: string; objective?: string; status?: string; id_style?: string },
+  ) =>
     req<CampaignSnapshot>(`/sessions/${id}/campaign`, { ...json(body), method: "PATCH" }),
 
   campaignQuestions: (id: string, limit?: number) =>
@@ -903,6 +924,11 @@ export const api = {
   campaignRecord: (id: string, recordId: string) =>
     req<CampaignRecordView>(
       `/sessions/${id}/campaign/record/${encodeURIComponent(recordId)}`,
+    ),
+
+  campaignRecordFile: (id: string, recordId: string) =>
+    req<CampaignFile>(
+      `/sessions/${id}/campaign/record/${encodeURIComponent(recordId)}/file`,
     ),
 
   campaignLink: (id: string, recordId: string, toId: string, field = "sample_ids") =>

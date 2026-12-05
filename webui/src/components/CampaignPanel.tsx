@@ -2,14 +2,17 @@ import { useCallback, useEffect, useState } from "react";
 import {
   api,
   type CampaignBrowse,
+  type CampaignFile,
   type CampaignKind,
   type CampaignNotebook,
   type CampaignQuestions,
+  type CampaignRecord,
   type CampaignRecordView,
   type CampaignSnapshot,
   type CampaignTables,
 } from "../api";
 import { VOCAB } from "../vocabulary";
+import { PreviewBody } from "./FilePreview";
 import { NotebookPanel } from "./NotebookPanel";
 
 /** The campaign: what this session is about, as a state view.
@@ -28,6 +31,8 @@ import { NotebookPanel } from "./NotebookPanel";
 const C = VOCAB.campaign;
 const KINDS: CampaignKind[] = ["batch", "sample", "experiment", "datafile", "result"];
 const TRAYS = ["unplaced", "needs_review", "planned"] as const;
+// Opened on sight rather than on a click: a figure IS the result.
+const IMAGE_EXTS = ["png", "jpg", "jpeg", "svg", "gif", "webp"];
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -55,6 +60,34 @@ function rowName(r: { label?: unknown; title?: unknown; path?: unknown; id?: unk
   return String(text);
 }
 
+/** A record's `created` as a column: date and time, no seconds, no timezone
+ *  theatre. The stored value is local-clock ISO without an offset, so it is
+ *  cut rather than parsed — `new Date()` on it would re-read it as UTC on
+ *  some browsers and shift every row by the offset. */
+function createdCell(value: unknown): string {
+  const text = String(value ?? "");
+  if (!text) return "";
+  const m = text.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
+  return m ? `${m[1]} ${m[2]}` : text;
+}
+
+function fmtSize(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** The links cell: what this row points at, in words rather than ids. */
+function linksCell(r: CampaignRecord): string {
+  const bits: string[] = [];
+  if (r.batch_id) bits.push(`batch ${r.batch_id}`);
+  if (r.experiment_id) bits.push(`exp ${r.experiment_id}`);
+  if (r.sample_ids?.length) bits.push(counted("sample", r.sample_ids.length));
+  if (r.derived_from?.length) bits.push(`from ${r.derived_from.length}`);
+  if (r.needs_review) bits.push("⚠ review");
+  return bits.join(" · ");
+}
+
 /* ── status ─────────────────────────────────────────────────────── */
 
 function Progress({ progress }: { progress: Record<string, number> }) {
@@ -77,12 +110,14 @@ function StatusView({
   onOpenTray,
   onOpenKind,
   onOpenNotebook,
+  onIdStyle,
 }: {
   snap: CampaignSnapshot;
   questions: CampaignQuestions | null;
   onOpenTray: () => void;
   onOpenKind: (kind: CampaignKind) => void;
   onOpenNotebook: () => void;
+  onIdStyle: (style: string) => void;
 }) {
   const counts = snap.counts ?? ({} as Record<CampaignKind, number>);
   const open = snap.open_questions;
@@ -194,6 +229,29 @@ function StatusView({
               </div>
             );
           })}
+        </div>
+      </section>
+
+      <section className="tools-section">
+        <h4>{C.ids.title}</h4>
+        <p className="caption">{C.ids.blurb}</p>
+        <div className="camp-idstyle">
+          <select
+            value={snap.id_style ?? "random"}
+            onChange={(e) => onIdStyle(e.target.value)}
+            aria-label={C.ids.title}
+          >
+            {Object.entries(C.ids.styles).map(([key, style]) => (
+              <option key={key} value={key}>
+                {style.label}
+              </option>
+            ))}
+          </select>
+          <span className="caption">
+            {(C.ids.styles as Record<string, { label: string; blurb: string }>)[
+              snap.id_style ?? "random"
+            ]?.blurb}
+          </span>
         </div>
       </section>
     </>
@@ -337,20 +395,21 @@ function BrowseView({
   kind,
   onKind,
   onOpenRecord,
+  offset,
+  setOffset,
 }: {
   sessionId: string;
   kind: CampaignKind;
   onKind: (k: CampaignKind) => void;
   onOpenRecord: (id: string) => void;
+  // Held by the panel, not here: opening a record unmounts this view, and
+  // "Back" has to return to the page you left rather than to the first one.
+  offset: number;
+  setOffset: (n: number) => void;
 }) {
   const [page, setPage] = useState<CampaignBrowse | null>(null);
-  const [offset, setOffset] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const LIMIT = 50;
-
-  useEffect(() => {
-    setOffset(0);
-  }, [kind]);
 
   useEffect(() => {
     let alive = true;
@@ -364,6 +423,10 @@ function BrowseView({
   }, [sessionId, kind, offset]);
 
   const words = kindWords(kind);
+  // Which columns this kind HAS is a schema fact, so the view decides it:
+  // `kind` is declared on a datafile and a result only, and showing it for
+  // every kind left an empty column that read as missing data.
+  const columns = page?.display_columns ?? ["id", "name", "created", "links"];
   return (
     <>
       <div className="camp-kindbar">
@@ -384,34 +447,51 @@ function BrowseView({
       ) : (
         <>
           <div className="table-scroll">
-            <table className="data-table">
+            <table className="data-table camp-browse-table">
               <thead>
                 <tr>
-                  <th>id</th>
-                  <th>name</th>
-                  <th>status</th>
-                  <th>kind</th>
-                  <th>links</th>
+                  {columns.map((c) => (
+                    <th key={c} className={`camp-col-${c}`}>
+                      {c}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
                 {page.rows.map((r) => (
                   <tr key={r.id}>
-                    <td>
-                      <button className="link-btn" onClick={() => onOpenRecord(r.id)}>
-                        <code>{r.id}</code>
-                      </button>
-                    </td>
-                    <td title={(r.path as string) ?? undefined}>{rowName(r)}</td>
-                    <td>{statusLabel(r.status)}</td>
-                    <td>{r.kind ?? ""}</td>
-                    <td className="caption">
-                      {r.batch_id ? `batch ${r.batch_id} ` : ""}
-                      {r.experiment_id ? `exp ${r.experiment_id} ` : ""}
-                      {r.sample_ids?.length ? `${r.sample_ids.length} sample(s) ` : ""}
-                      {r.derived_from?.length ? `from ${r.derived_from.length} ` : ""}
-                      {r.needs_review ? "⚠ review" : ""}
-                    </td>
+                    {columns.map((c) => (
+                      <td
+                        key={c}
+                        className={
+                          c === "links"
+                            ? "caption"
+                            : c === "name"
+                              ? "camp-cell-name"
+                              : undefined
+                        }
+                        // A result's title is a sentence; clipped in the cell
+                        // with the whole of it on hover, so the columns after
+                        // it stay on screen.
+                        title={c === "name" ? rowName(r) : undefined}
+                      >
+                        {c === "id" ? (
+                          <button className="link-btn" onClick={() => onOpenRecord(r.id)}>
+                            <code>{r.id}</code>
+                          </button>
+                        ) : c === "name" ? (
+                          rowName(r)
+                        ) : c === "created" ? (
+                          createdCell(r.created)
+                        ) : c === "status" ? (
+                          statusLabel(r.status)
+                        ) : c === "links" ? (
+                          linksCell(r)
+                        ) : (
+                          ((r[c] as string) ?? "")
+                        )}
+                      </td>
+                    ))}
                   </tr>
                 ))}
               </tbody>
@@ -436,6 +516,90 @@ function BrowseView({
         </>
       )}
     </>
+  );
+}
+
+/* ── the file a record points at ─────────────────────────────────── */
+
+/** The display pane: a result's figure, table, report or script, shown here
+ *  rather than left as a path to go and find.
+ *
+ * The rendering is `PreviewBody` from the Files tab — images, csv/tsv/xlsx
+ * tables, markdown, json, code, npy arrays and structures — so a format the
+ * Files tab can show, this shows, and neither drifts from the other. All it
+ * adds is the campaign's own question: does the file this record names still
+ * exist, and is it inside the session we are allowed to serve from.
+ *
+ * Collapsed for anything but a figure. A result row is usually opened to
+ * read its lineage, and a 1,091-row table unrolling above the fields is
+ * worse than a click. */
+function RecordFile({ sessionId, recordId }: { sessionId: string; recordId: string }) {
+  const [file, setFile] = useState<CampaignFile | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setFile(null);
+    setOpen(false);
+    api
+      .campaignRecordFile(sessionId, recordId)
+      .then((f) => {
+        if (!alive) return;
+        setFile(f);
+        setError(null);
+        // A figure is the thing itself; everything else is opened on ask.
+        setOpen(f.served && IMAGE_EXTS.includes(f.ext));
+      })
+      .catch((e) => alive && setError(errText(e)));
+    return () => {
+      alive = false;
+    };
+  }, [sessionId, recordId]);
+
+  if (error) return <p className="caption warn">{error}</p>;
+  if (!file) return null;
+
+  const why =
+    file.reason === "no_path"
+      ? C.record.no_path
+      : file.reason === "missing"
+        ? C.record.missing
+        : file.reason === "outside"
+          ? C.record.outside
+          : null;
+
+  return (
+    <div className="camp-file">
+      <div className="camp-file-head">
+        <strong>{file.name}</strong>
+        <span className="caption">
+          {file.exists ? fmtSize(file.size) : "not on disk"}
+          {file.ext ? ` · .${file.ext}` : ""}
+        </span>
+        {file.served ? (
+          <span className="card-actions">
+            <button onClick={() => setOpen(!open)}>
+              {open ? "Hide" : C.record.preview}
+            </button>
+            <a href={api.fileUrl(sessionId, file.rel ?? "")} download={file.name}>
+              <button>Download</button>
+            </a>
+          </span>
+        ) : null}
+      </div>
+      {why ? <p className="caption">{why}</p> : null}
+      {open && file.served && file.rel ? (
+        <div className="camp-file-body">
+          <PreviewBody
+            sessionId={sessionId}
+            path={file.rel}
+            e={file.ext}
+            url={api.fileUrl(sessionId, file.rel)}
+          />
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -480,12 +644,15 @@ function RecordView({
   );
   return (
     <section className="tools-section camp-record">
+      {/* Above the name, not beside it: this is a page you came to from a
+          list, so leaving it is the first control, not an afterthought. */}
+      <div className="camp-back">
+        <button onClick={onClose}>← {C.record.back}</button>
+      </div>
       <h4>
         {words.emoji} {words.one} <code>{view.record.id}</code>
-        <button className="link-btn" onClick={onClose}>
-          close
-        </button>
       </h4>
+      {view.record.path ? <RecordFile sessionId={sessionId} recordId={recordId} /> : null}
       <dl className="camp-fields">
         {fields.map(([k, v]) => (
           <div key={k}>
@@ -631,6 +798,7 @@ export function CampaignPanel({
   const [notebook, setNotebook] = useState<CampaignNotebook | null>(null);
   const [view, setView] = useState<View>("status");
   const [kind, setKind] = useState<CampaignKind>("sample");
+  const [offset, setOffset] = useState(0);
   const [openRecord, setOpenRecord] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -789,15 +957,12 @@ export function CampaignPanel({
                 setOpenRecord(null);
               }}
             >
-              {v === "status"
-                ? "Status"
-                : v === "trays"
-                  ? `Waiting${snap.open_questions?.total ? ` (${snap.open_questions.total})` : ""}`
-                  : v === "browse"
-                    ? "Records"
-                    : v === "notebook"
-                      ? C.notebook.title
-                      : C.query.title}
+              {/* Every label is the vocabulary's; the tray is the only one
+                  that carries a number, and that is the surface's. */}
+              {C.views[v]}
+              {v === "trays" && snap.open_questions?.total
+                ? ` (${snap.open_questions.total})`
+                : ""}
             </button>
           ))}
           <button
@@ -841,6 +1006,13 @@ export function CampaignPanel({
             setView("browse");
           }}
           onOpenNotebook={() => setView("notebook")}
+          onIdStyle={async (id_style) => {
+            try {
+              setSnap(await api.campaignSetMeta(sessionId, { id_style }));
+            } catch (e) {
+              setError(errText(e));
+            }
+          }}
         />
       ) : view === "trays" ? (
         <TrayView
@@ -854,8 +1026,13 @@ export function CampaignPanel({
         <BrowseView
           sessionId={sessionId}
           kind={kind}
-          onKind={setKind}
+          onKind={(k) => {
+            setKind(k);
+            setOffset(0);
+          }}
           onOpenRecord={setOpenRecord}
+          offset={offset}
+          setOffset={setOffset}
         />
       ) : view === "notebook" ? (
         <NotebookPanel

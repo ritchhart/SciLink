@@ -264,6 +264,12 @@ def empty_campaign(campaign_id: str, title: str = "", objective: str = "") -> Di
         "title": title or campaign_id,
         "objective": objective,
         "status": "active",
+        # How ids for new records are minted. Recorded in the document
+        # because it is a property of the campaign, not of the caller that
+        # happens to add a record: a campaign whose ids change shape halfway
+        # through is the one outcome worth preventing. Absent means random,
+        # so a document written before this field reads correctly.
+        "id_style": ids.STYLE_RANDOM,
         "notebook_paths": [],
     }
     for kind in KINDS:

@@ -40,6 +40,20 @@ export const VOCAB = {
         "title": "Outputs"
       }
     },
+    "ids": {
+      "blurb": "Batch ids start with B and sample ids with S. Existing records keep the ids they were minted with.",
+      "styles": {
+        "random": {
+          "blurb": "Eight characters, no resemblance to the label",
+          "label": "Random"
+        },
+        "reflect": {
+          "blurb": "Up to four characters of the label, then random — A1 becomes SA1…",
+          "label": "Reflect the label"
+        }
+      },
+      "title": "Record ids"
+    },
     "kinds": {
       "batch": {
         "blurb": "Samples made or received together — the provenance a later result cannot reconstruct on its own",
@@ -91,6 +105,16 @@ export const VOCAB = {
       "unavailable": "The index could not be built, so queries are off."
     },
     "questions_empty": "Nothing is waiting on you.",
+    "record": {
+      "back": "Back",
+      "fields": "Fields",
+      "missing": "The file this record names is not on disk.",
+      "no_path": "This record names no file.",
+      "outside": "The file is registered outside this campaign, so it is not served here. Its path is above.",
+      "preview": "Preview",
+      "related": "Related",
+      "unsupported": "No inline preview for this kind of file."
+    },
     "statuses": {
       "abandoned": "abandoned",
       "consumed": "consumed",
@@ -118,6 +142,13 @@ export const VOCAB = {
         "one": "data file with no sample or experiment",
         "title": "Unplaced data"
       }
+    },
+    "views": {
+      "browse": "Records",
+      "notebook": "Lab notebook",
+      "query": "Query",
+      "status": "Summary",
+      "trays": "Waiting"
     }
   },
   "consent_text": "I understand that the agents will execute generated Python code on this machine",

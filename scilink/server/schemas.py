@@ -188,6 +188,9 @@ class CampaignMetaRequest(BaseModel):
     title: Optional[str] = None
     objective: Optional[str] = None
     status: Optional[str] = None
+    # "random" | "reflect" — how ids for NEW records are minted
+    # (scilink/campaign/ids.py). The store refuses anything else.
+    id_style: Optional[str] = None
 
 
 class CampaignCreateRequest(BaseModel):

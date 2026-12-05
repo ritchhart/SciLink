@@ -15,6 +15,26 @@ letters with ``I``, ``L``, ``O`` and ``U`` left out, so the ``0``/``O`` and
 ``1``/``l`` pairs that ruin a hand-copied id cannot occur. That is
 32**8 ~ 1.1e12 per kind, and minting is checked against the records that exist
 rather than argued probabilistically: ``mint`` redraws on a collision.
+
+Two things shape an id beyond the draw, and both exist because these are read
+off a vial and typed into a notebook:
+
+- **A kind letter.** A batch id starts with ``B`` and a sample id with ``S``,
+  so the two a person handles physically are told apart at a glance and a
+  sample id pasted into a batch field looks wrong immediately. Both letters
+  are in the alphabet, so a prefixed id is an ordinary record id — nothing
+  validates differently, and the ids minted before this stay valid.
+- **A style.** ``random`` is the original: eight characters with no
+  resemblance to anything. ``reflect`` spends up to four of them on the
+  record's own label (``A1`` -> ``SA1…``), which is what makes a folder of
+  per-sample files skimmable. The campaign chooses one (``id_style`` in the
+  document) rather than the caller, because ids that change shape halfway
+  through a campaign are worse than either choice.
+
+``reflect`` trades randomness for legibility — three random characters is
+32**3 per label stem, not 32**8 — so minting walks progressively shorter
+stems and ends at a pure random draw. Uniqueness is still checked against
+the campaign, never argued.
 """
 
 from __future__ import annotations
@@ -38,17 +58,89 @@ _CAMPAIGN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$")
 # Crockford's own confusion set, applied when a human types an id back in.
 _CANON = {"I": "1", "L": "1", "O": "0", "U": "V"}
 
+#: The kind letter an id starts with. Only the two kinds a person handles
+#: physically — a batch and a sample are what get written on a plate, a vial
+#: and a glove — so the other three stay unmarked rather than spending a
+#: character on a distinction nobody transcribes. Each letter must be in
+#: ALPHABET, which a test asserts.
+PREFIX = {"batch": "B", "sample": "S"}
 
-def mint(taken: Optional[Container[str]] = None) -> str:
+#: How much of a label a ``reflect`` id may carry. Four leaves at least three
+#: random characters after a kind letter, which is what keeps the draw a draw.
+MAX_LABEL = 4
+
+STYLE_RANDOM = "random"
+STYLE_REFLECT = "reflect"
+STYLES = (STYLE_RANDOM, STYLE_REFLECT)
+
+#: Draws per stem before trying a shorter one. Only reachable when a stem's
+#: space is genuinely crowded (thousands of samples sharing four label
+#: characters); the walk ends at a pure random draw either way.
+_ATTEMPTS = 64
+
+
+def mint(taken: Optional[Container[str]] = None, *, kind: str = "",
+         label: str = "", style: str = STYLE_RANDOM) -> str:
     """A fresh record id, not in ``taken``.
 
     ``taken`` is anything supporting ``in`` — the store passes the ids already
     in the campaign, so a collision is impossible rather than unlikely.
+
+    ``kind`` adds the kind letter (``PREFIX``), and ``style`` of
+    ``"reflect"`` spends up to ``MAX_LABEL`` characters on ``label``. Both are
+    optional: ``mint()`` with no arguments is the original random draw, which
+    is what every caller that does not care about either still gets.
     """
+    for stem in _stems(kind, label, style):
+        for _ in range(_ATTEMPTS):
+            candidate = stem + _draw(ID_LENGTH - len(stem))
+            if taken is None or candidate not in taken:
+                return candidate
+    # Every stem was crowded. A bare draw is 32**8 and the loop that walked
+    # here was bounded, so this is where minting insists rather than gives up.
     while True:
-        candidate = "".join(secrets.choice(ALPHABET) for _ in range(ID_LENGTH))
+        candidate = _draw(ID_LENGTH)
         if taken is None or candidate not in taken:
             return candidate
+
+
+def _draw(n: int) -> str:
+    return "".join(secrets.choice(ALPHABET) for _ in range(max(0, n)))
+
+
+def _stems(kind: str, label: str, style: str) -> list:
+    """The fixed heads to try, most informative first.
+
+    Longest label stem, then shorter ones, then the kind letter alone, then
+    nothing. Shortening is what makes a crowded label space a slower draw
+    rather than a failure.
+    """
+    prefix = PREFIX.get(str(kind or "").lower(), "")
+    out = []
+    if style == STYLE_REFLECT:
+        folded = fold_label(label)
+        for n in range(min(MAX_LABEL, len(folded)), 0, -1):
+            out.append(prefix + folded[:n])
+    out.append(prefix)
+    if prefix:
+        out.append("")
+    return out
+
+
+def fold_label(value: object) -> str:
+    """A label as id characters: upper-cased, ambiguity folded, rest dropped.
+
+    ``A1`` stays ``A1``; ``Plate 12`` becomes ``PLATE12`` (truncated by the
+    caller); a label with nothing usable in it folds to ``""``, which is how
+    a reflect id falls back to a random one for that record alone.
+    """
+    text = value if isinstance(value, str) else str(value or "")
+    folded = "".join(_CANON.get(ch, ch) for ch in text.upper())
+    return "".join(ch for ch in folded if ch in ALPHABET)
+
+
+def is_style(value: object) -> bool:
+    return isinstance(value, str) and value in STYLES
 
 
 def canonical(value: str) -> str:

@@ -1268,6 +1268,49 @@ button.primary:disabled:hover { background: var(--border-strong); }
 .camp-kindbar button.active { color: var(--accent); border-color: var(--accent); }
 .camp-pager { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
 
+/* A result's name is a sentence, and this panel can be 570px wide, so an
+   auto layout spent the whole table on the name and pushed created, kind and
+   links out of sight. Fixed widths for the short columns, the name takes
+   what is left and clips with the full text on hover (and in full on the
+   record page). Measured: all five columns visible at 571px. */
+/* The BROWSE table only — a previewed csv is also a .data-table in this
+   panel, and a fixed layout squeezed its twenty columns into slivers. */
+.camp-browse-table { table-layout: fixed; width: 100%; }
+.camp-browse-table th, .camp-browse-table td {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.camp-col-id { width: 86px; }
+.camp-col-created { width: 112px; }
+.camp-col-status, .camp-col-kind { width: 76px; }
+.camp-col-links { width: 104px; }
+
+/* Leaving the record is the first control on it, above the name. */
+.camp-back { margin: 0 0 8px; }
+.camp-back button { padding: 3px 12px; font-size: 12.5px; }
+
+/* The file a record points at: a header line that is always there, and the
+   shared preview body (FilePreview's) under it when it is opened. */
+.camp-file {
+  margin: 0 0 12px; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card);
+}
+.camp-file-head {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px;
+}
+.camp-file-head .card-actions { margin: 0 0 0 auto; display: flex; gap: 6px; }
+.camp-file-head button { padding: 2px 10px; font-size: 12.5px; }
+.camp-file-body {
+  margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
+  max-height: 620px; overflow: auto;
+}
+/* The shared preview assumes the Files tab's pane; inside a record it is a
+   block in a column, so let it use the width it is given. */
+.camp-file-body .preview-pane, .camp-file-body .preview-body { padding: 0; }
+.camp-file-body .data-table { font-size: 12.5px; }
+
+.camp-idstyle { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.camp-idstyle select { width: auto; min-width: 180px; font-size: 13px; }
+
 .camp-record .camp-fields { margin: 0 0 12px; font-size: 13px; }
 .camp-record .camp-fields > div { display: flex; gap: 10px; padding: 2px 0; }
 .camp-record dt { flex: 0 0 140px; color: var(--text-muted); }

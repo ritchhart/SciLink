@@ -11,7 +11,9 @@ import { useUIActions } from "../UIContext";
 import { demoteHeadings, MarkdownBody } from "./MarkdownBody";
 import { StructureViewer } from "./StructureViewer";
 
-const IMAGE_EXTS = ["png", "jpg", "jpeg"];
+// SVG is drawn through <img>, which does not execute script inside it — the
+// inline <svg> / <object> / <iframe> routes do, and are not used here.
+const IMAGE_EXTS = ["png", "jpg", "jpeg", "svg", "gif", "webp"];
 const ARRAY_EXTS = ["npy", "tif", "tiff"];
 const TABLE_EXTS = ["csv", "tsv", "xlsx"];
 const CODE_EXTS = ["py", "sh", "yaml", "yml", "toml", "log", "txt", "jsonl", "in"];
@@ -94,7 +96,15 @@ export function FilePreview({
   );
 }
 
-function PreviewBody({
+/** How a file is shown, by extension — images, arrays, tables, structures,
+ *  markdown, html, pdf, json, code and text.
+ *
+ *  Exported because the campaign's record pane shows the file a result or a
+ *  datafile points at, and that is the same question this already answers.
+ *  Both callers pass a SESSION-RELATIVE path: every branch below fetches
+ *  through the path-fenced `/files`, `/table` or `/thumb` route, so there is
+ *  one fence and one dispatcher rather than a second set that drifts. */
+export function PreviewBody({
   sessionId,
   path,
   e,

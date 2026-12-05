@@ -147,6 +147,28 @@ def record(session: Any, record_id: str) -> Dict[str, Any]:
     return view
 
 
+def record_file(session: Any, record_id: str) -> Dict[str, Any]:
+    """The file a record names, as the preview pane needs it.
+
+    Returns metadata only — the bytes come from the session's existing
+    ``/files`` route via ``rel``, which is deliberate: that route is already
+    path-fenced, already caches correctly for a figure rewritten in place,
+    and already has a preview stack in front of it. Adding a second way to
+    serve a file would be a second fence to get right.
+
+    Keyed on a RECORD ID, never on a path the caller names. The only files
+    reachable through this endpoint are the ones the document already
+    registers, inside the session directory.
+    """
+    from scilink.campaign import views
+
+    view = views.file_view(_campaign(session), record_id,
+                           base=_session_dir(session))
+    if view is None:
+        raise CampaignApiError(404, f"No record '{record_id}' in this campaign.")
+    return view
+
+
 def notebook(session: Any) -> Dict[str, Any]:
     """The narrative the person writes, plus the notebook FILES ingest read."""
     from scilink.campaign import views
@@ -243,14 +265,16 @@ def revise(session: Any, record_id: str, changes: Dict[str, Any]) -> Dict[str, A
 
 
 def set_meta(session: Any, changes: Dict[str, Any]) -> Dict[str, Any]:
-    """The campaign's own title, objective and status."""
+    """The campaign's own title, objective, status and id style."""
     from scilink.campaign.store import CampaignError
 
     campaign = _campaign(session, write=True)
     allowed = {k: v for k, v in (changes or {}).items()
-               if k in ("title", "objective", "status") and v is not None}
+               if k in ("title", "objective", "status", "id_style")
+               and v is not None}
     if not allowed:
-        raise CampaignApiError(400, "Nothing to set: title, objective or status.")
+        raise CampaignApiError(
+            400, "Nothing to set: title, objective, status or id_style.")
     try:
         campaign.set_meta(**allowed)
     except CampaignError as exc:
