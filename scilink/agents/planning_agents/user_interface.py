@@ -21,7 +21,11 @@ def format_path(path: Any) -> str:
 
 
 def record_deliverable(base_dir: Any, path: Any, title: str = "",
-                       deliverable: bool = False) -> None:
+                       deliverable: bool = False, *,
+                       kind: Optional[str] = None,
+                       sample_ids: Optional[List[str]] = None,
+                       experiment_id: Optional[str] = None,
+                       derived_from: Optional[List[str]] = None) -> None:
     """Note a file the session produced, and whether it is a DELIVERABLE.
 
     A deliverable is the artifact that answers the user's request. Only the
@@ -29,7 +33,23 @@ def record_deliverable(base_dir: Any, path: Any, title: str = "",
     (`top3_priority_brief.md`), so no allow-list can anticipate it. The
     manifest lets the CLI star it and the UI embed it, while everything else
     is still listed so a forgotten flag can never hide a file.
+
+    **A deliverable is also a campaign result.** When the session has a
+    campaign, a marked deliverable (or any call that names a campaign field)
+    is registered as a ``result`` row and the row's id is kept on the
+    manifest entry, so the finished artifact is reachable from the sample it
+    came from and not only from this file. Unmarked artifacts stay
+    manifest-only on purpose: the manifest is the complete listing, the
+    campaign is the curated one, and a backup copy or a preview render is not
+    a result anybody asked for.
+
+    ``kind`` / ``sample_ids`` / ``experiment_id`` / ``derived_from`` are the
+    campaign fields a caller can supply when it knows them; all optional,
+    and the lineage is still worth having without them.
     """
+    campaign_fields = {"kind": kind, "sample_ids": sample_ids,
+                       "experiment_id": experiment_id,
+                       "derived_from": derived_from}
     try:
         manifest = Path(base_dir) / DELIVERABLES_MANIFEST
         entries = []
@@ -38,11 +58,35 @@ def record_deliverable(base_dir: Any, path: Any, title: str = "",
         entry = {"path": str(Path(path).resolve()),
                  "title": title or Path(path).stem.replace("_", " ").title(),
                  "deliverable": bool(deliverable)}
+        if deliverable or any(v for v in campaign_fields.values()):
+            result_id = _register_campaign_result(
+                base_dir, path, entry["title"], campaign_fields)
+            if result_id:
+                entry["campaign_result"] = result_id
         entries = [e for e in entries if e.get("path") != entry["path"]]
         entries.append(entry)
         manifest.write_text(json.dumps(entries, indent=2), encoding="utf-8")
     except Exception:  # noqa: BLE001 - bookkeeping must never break a tool
         pass
+
+
+def _register_campaign_result(base_dir: Any, path: Any, title: str,
+                              fields: Dict[str, Any]) -> Optional[str]:
+    """The campaign row for a deliverable, or None when there is no campaign.
+
+    Imported lazily and swallowed whole: the campaign layer is optional and a
+    session without one must behave exactly as it did before.
+    """
+    try:
+        from ...campaign import runs as campaign_runs
+        from ...campaign.store import find_campaign, open_campaign
+        root = find_campaign(base_dir)
+        if root is None:
+            return None
+        return campaign_runs.register_artifact(
+            open_campaign(root), path, title, **fields)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def load_deliverables(base_dir: Any) -> List[Dict[str, Any]]:

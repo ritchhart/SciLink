@@ -295,6 +295,12 @@ class OrchestratorTools:
             self._register_tool,
             lambda: Path(self.orch.base_dir) / "events.jsonl",
         )
+        # The campaign this session serves, when it has one: five tools that
+        # answer a join instead of putting campaign.json in a prompt. A
+        # session without a campaign gets no new tools.
+        from ...campaign.tools import register_campaign_tools
+        register_campaign_tools(self._register_tool,
+                                getattr(self.orch, "base_dir", None))
 
     # Files that mirror planner state. They are written from that state and
     # read back by nothing, so an in-place edit forks the plan: the disk copy
@@ -308,6 +314,19 @@ class OrchestratorTools:
     def _state_backed_refusal(self, path: Any) -> Optional[str]:
         """JSON refusal for a file tool aimed at a state-backed artifact."""
         name = Path(str(path)).name
+        if name == "campaign.json":
+            # The document is hand-editable BY A PERSON, in an editor. A text
+            # tool here would write it without the lock and without
+            # validation, so a record an agent is adding at the same moment
+            # is lost and a malformed one is accepted.
+            return json.dumps({
+                "status": "declined",
+                "message": (
+                    "campaign.json is the campaign's source of truth and is "
+                    "written under a lock after validation. Use "
+                    "campaign_register / campaign_link / campaign_revise, "
+                    "which do both; campaign_find answers questions about it."
+                )})
         if name not in self._STATE_BACKED_FILES and not name.endswith(".state.json"):
             return None
         return json.dumps({

@@ -917,6 +917,12 @@ class AnalysisOrchestratorTools:
             self._register_tool,
             lambda: Path(self.orch.base_dir) / "events.jsonl",
         )
+        # The campaign this session serves, when it has one: five tools that
+        # answer a join instead of putting campaign.json in a prompt. A
+        # session without a campaign gets no new tools.
+        from ...campaign.tools import register_campaign_tools
+        register_campaign_tools(self._register_tool,
+                                getattr(self.orch, "base_dir", None))
 
     def _sync_from_registry(self) -> None:
         """Rebuild AGENT_NAMES and AGENT_DESCRIPTIONS from the orchestrator's registry."""

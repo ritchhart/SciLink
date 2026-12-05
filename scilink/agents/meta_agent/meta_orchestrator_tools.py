@@ -409,6 +409,14 @@ class MetaOrchestratorTools:
                         "(default: this session's own log)."
                     ),
                 }
+        # The campaign this session serves, when it has one: five tools that
+        # answer a join instead of putting campaign.json in a prompt. The
+        # meta owns the session root, so its children (which work in
+        # <session>/analysis, <session>/planning) find the same campaign by
+        # looking up. A session without a campaign gets no new tools.
+        from ...campaign.tools import register_campaign_tools
+        register_campaign_tools(self._register_tool,
+                                getattr(self.orch, "base_dir", None))
 
     def _register_tool(
         self,

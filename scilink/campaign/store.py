@@ -86,6 +86,27 @@ def open_campaign(root: Any, *, read_only: bool = False) -> "Campaign":
     return Campaign(root, read_only=read_only)
 
 
+def find_campaign(start: Any, *, max_up: int = 4) -> Optional[Path]:
+    """The campaign root at or above ``start``, or None.
+
+    A session holds one campaign and its children work in sub-directories of
+    it (``<session>/analysis/``, ``<session>/planning/``), so an agent asked
+    where its campaign is has to look UP, not down. Bounded so a session
+    outside a campaign does not walk to the filesystem root and adopt
+    somebody else's.
+    """
+    here = Path(start).expanduser().resolve()
+    if here.is_file():
+        here = here.parent
+    for _ in range(max_up + 1):
+        if exists(here):
+            return here
+        if here.parent == here:
+            break
+        here = here.parent
+    return None
+
+
 def discover(search_root: Any, *, max_depth: int = 2) -> List[Dict[str, Any]]:
     """Campaigns at or under ``search_root``, shallowest first.
 

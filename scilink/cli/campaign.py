@@ -13,6 +13,7 @@ and diffed without the app.
     scilink campaign get <record id>
     scilink campaign link <record id> <other id> --field sample_ids
     scilink campaign ingest [--apply]         # read notebook/, propose links
+    scilink campaign adopt [--apply]          # agent outputs, from run records
     scilink campaign query "SELECT ..."       # one SELECT over the index
     scilink campaign tables                   # what a query may refer to
 
@@ -108,6 +109,62 @@ def _ingest(camp, args) -> int:
     return 0
 
 
+def _adopt(camp, args) -> int:
+    """Register what the agents left, from their own run records."""
+    from scilink.campaign import runs
+
+    sources = _checkpoints(args.session or camp.root)
+    if not sources:
+        print(f"No checkpoint.json with run records under "
+              f"{Path(args.session or camp.root).resolve()}.")
+        print("A run record is what links an agent's output to a sample; "
+              "without one the files under results/ can only be guessed at.")
+        return 1
+
+    records = []
+    for path in sources:
+        found = runs.from_checkpoint(path)
+        print(f"{len(found):>4} run record(s)  {path}")
+        records.extend(found)
+
+    if not args.apply:
+        succeeded = sum(1 for r in records
+                        if str(r.get("status") or "").lower() == "success")
+        print(f"\n{len(records)} run(s), {succeeded} successful. "
+              "(dry run — pass --apply to write their products as results)")
+        return 0
+
+    report = runs.adopt(camp, records, include_failed=args.include_failed,
+                        max_inherited_samples=args.max_samples)
+    print(f"\n✅ {report['adopted']} run(s) adopted, "
+          f"{report['results']} result(s) written"
+          + (f", {report['skipped_existing']} already registered"
+             if report["skipped_existing"] else "")
+          + (f", {report['skipped_failed']} failed run(s) skipped"
+             if report["skipped_failed"] else ""))
+    if report["no_products"]:
+        print(f"   {len(report['no_products'])} run(s) succeeded but declared "
+              "no products: nothing to record.")
+    for source in report["unresolved_inputs"]:
+        print(f"   ⚠️  input not in the campaign: {source}")
+    _print_open_questions(camp)
+    return 0
+
+
+def _checkpoints(start) -> list:
+    """Every ``checkpoint.json`` at or under ``start``, shallowest first.
+
+    A meta session keeps one per child (``analysis/``, ``planning/``), so the
+    session root is the useful thing to point at.
+    """
+    base = Path(start).expanduser().resolve()
+    if base.is_file():
+        return [base]
+    found = sorted((p for p in base.rglob("checkpoint.json") if p.is_file()),
+                   key=lambda p: (len(p.parts), str(p)))
+    return found
+
+
 def main():
     from scilink.campaign import (CampaignError, SchemaError, discover, index,
                                   init, schema)
@@ -161,6 +218,18 @@ def main():
                        help="unresolved share that stops the run and asks once")
     p_ing.add_argument("-v", "--verbose", action="store_true",
                        help="one line per file")
+
+    p_adopt = sub.add_parser(
+        "adopt", help="register agent outputs from their own run records")
+    p_adopt.add_argument("--session", help="session root or checkpoint.json "
+                                           "(default: the campaign root)")
+    p_adopt.add_argument("--apply", action="store_true",
+                         help="write the records (default is a dry run)")
+    p_adopt.add_argument("--include-failed", action="store_true",
+                         help="adopt runs that failed or their verifier rejected")
+    p_adopt.add_argument("--max-samples", type=int, default=96,
+                         help="samples behind one result before the link is "
+                              "left to derived_from")
 
     args = parser.parse_args()
     root = args.root
@@ -233,6 +302,9 @@ def main():
 
         if args.action == "ingest":
             return _ingest(camp, args)
+
+        if args.action == "adopt":
+            return _adopt(camp, args)
 
     except SchemaError as exc:
         print(f"❌ Refused: {exc}", file=sys.stderr)

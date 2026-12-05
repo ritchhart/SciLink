@@ -187,16 +187,34 @@ def _cell(value: Any) -> Any:
     return value
 
 
+def _projection() -> str:
+    """A fingerprint of the columns this code projects.
+
+    The index is a projection of ``schema.FIELDS``, so adding a field to a
+    record kind makes an existing index wrong in a way the document's mtime
+    cannot show: the document never changed, but a query for the new column
+    would fail against the old file. Fingerprinting the layout makes a schema
+    change invalidate the index exactly like a document change does.
+    """
+    import hashlib
+    layout = ";".join(f"{schema.TABLE[k]}:{','.join(_columns(k))}"
+                      for k in schema.KINDS)
+    return hashlib.sha256(layout.encode("utf-8")).hexdigest()[:12]
+
+
 def _stamp(campaign: Campaign) -> Dict[str, str]:
     st = campaign.path.stat()
     return {"source": str(campaign.path), "mtime_ns": str(st.st_mtime_ns),
-            "size": str(st.st_size), "schema_version": "1"}
+            "size": str(st.st_size), "schema_version": "1",
+            "projection": _projection()}
 
 
 def _stale(campaign: Campaign, target: Path) -> bool:
-    """Whether the index was built from a different document than the one on
-    disk now. A hand-edit changes mtime and almost always size; comparing both
-    is cheap and catches an editor that preserves one of them."""
+    """Whether the index was built from a different document — or by different
+    code — than what is here now. A hand-edit changes mtime and almost always
+    size; comparing both is cheap and catches an editor that preserves one of
+    them. The projection fingerprint catches a schema change under a document
+    that did not move."""
     try:
         conn = sqlite3.connect(f"file:{target}?mode=ro", uri=True)
     except sqlite3.Error:
@@ -211,4 +229,5 @@ def _stale(campaign: Campaign, target: Path) -> bool:
         want = _stamp(campaign)
     except OSError:
         return True
-    return any(have.get(k) != want[k] for k in ("mtime_ns", "size", "schema_version"))
+    return any(have.get(k) != want[k]
+               for k in ("mtime_ns", "size", "schema_version", "projection"))

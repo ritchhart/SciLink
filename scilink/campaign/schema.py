@@ -20,7 +20,9 @@ on what a row is.
                  legitimate, but the norm is exactly one entry.
     result       anything that reduces, aggregates or transforms ACROSS that
                  shape: a fit over a plate, a trend across a batch, a figure
-                 combining arms. ``derived_from`` names what it consumed.
+                 combining arms. ``derived_from`` names what it consumed and
+                 ``script`` the code that produced it, so a number a reviewer
+                 doubts leads back to the file and the code behind it.
 
 Validation is permissive by design. A record may be incomplete — an ingest
 that could not place a file writes a datafile with no sample, and that is a
@@ -128,6 +130,7 @@ FIELDS: Dict[str, Tuple[Tuple[str, Any, bool], ...]] = {
         ("derived_from", list, False),
         ("analysis_id", str, False),
         ("verdict", str, False),
+        ("script", str, False),
     ),
 }
 

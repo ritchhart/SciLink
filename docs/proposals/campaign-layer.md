@@ -1,13 +1,16 @@
 # Proposal: the campaign is a thing, not a folder
 
 Status: drafted 2026-12-04 on `feature-campaign-visualization`, revised with
-the decisions under "Settled". **Stages 1 and 2 are implemented** —
-`scilink/campaign/` (schema, store, ids, index, readers, ingest),
-`scilink campaign init/list/show/add/get/link/query/ingest/tables`, and 69
-tests across `tests/test_campaign_store.py` and
-`tests/test_campaign_ingest.py` — and checked against the campaign below; see
-"What the schema check against the real campaign showed" and "What ingest did
-to the real notebook folder". Stages 3-6 are not started.
+the decisions under "Settled". **Stages 1-3 are implemented** —
+`scilink/campaign/` (schema, store, ids, index, readers, ingest, runs, tools),
+`scilink campaign init/list/show/add/get/link/query/ingest/adopt/tables`, the
+five agent tools on all four orchestrators, and 114 tests across
+`tests/test_campaign_store.py`, `tests/test_campaign_ingest.py` and
+`tests/test_campaign_stage3.py` — each checked against the campaign below; see
+"What the schema check against the real campaign showed", "What ingest did to
+the real notebook folder" and "What adoption did to the agents' own outputs".
+Stages 4-6 are not started; two items of stage 3 are deliberately left to
+stage 4 and named at the end of its section.
 The measurements below are from one real campaign
 (`meta_session_20261012_151701`, aqueous phosphate lanthanide separations
 screening: 20 delegations, 29 analysis result directories, 767 files, 107 MB,
@@ -426,10 +429,18 @@ Each stage is independently useful and testable headless.
    `adjudicator` seam, and `notebook/` is an inbox a person or the CLI feeds
    rather than a watched directory — watching it is a daemon question, not a
    schema one.
-3. **Agent surface.** `campaign_query` / `register` / `link` /
-   `open_questions` on all three orchestrators; `record_deliverable` extended
-   with `kind`, `sample_ids`, `experiment_id`, `derived_from`; `files_produced`
-   reduced to IDs. Plan approval registers planned samples and experiments.
+3. **Agent surface.** Five tools — `campaign_overview`, `campaign_find`,
+   `campaign_register`, `campaign_link`, `campaign_revise` — registered on all
+   four orchestrators (the three modes and the meta) through the
+   `_register_tool` seam `session_events.register_history_tools` already uses;
+   `record_deliverable` extended with `kind`, `sample_ids`, `experiment_id`,
+   `derived_from`; the agents' own run records adopted as results. Done;
+   measured below. The open-questions tray is read through `campaign_overview`
+   and queried through `campaign_find` rather than being a tool of its own —
+   a count plus one SELECT, where a sixth tool would have been a fixed view.
+   `files_produced` → IDs and plan-approval registration are stage 4: both
+   change a documented `run_task` field or touch the approved-plan machinery,
+   which is a different review surface from this one.
 4. **Fix the derivation directory name** — use the record's `derived_from`
    rather than restacking the source's name. Small, isolated, and it stops the
    bleeding (`analysis_orchestrator_tools.py:2228`).
@@ -522,9 +533,52 @@ classification — they legitimately have no sample, so they never appear as ope
 questions. Only a `raw`/`processed`/`figure`/`intermediate` file with no sample
 is a question (`schema.SAMPLE_BEARING_KINDS`).
 
-Still unmeasured: the 509 agent outputs under `analysis/results/`. They are
-what the blocked-ask rule exists for, and linking them wants the run's own
-record rather than a reader — stage 3, with the ledger work.
+Still unmeasured at stage 2: the 509 agent outputs under `analysis/results/`.
+They are what the blocked-ask rule exists for, and linking them wants the
+run's own record rather than a reader — the next section.
+
+## What adoption did to the agents' own outputs
+
+Stage 3 run over the same campaign, after ingest, from
+`analysis/checkpoint.json` (`scilink campaign adopt --session <root> --apply`):
+
+```
+29 run records → 15 adopted, 74 results written, 14 failed runs skipped
+   57 of 74 carry lineage   33 carry samples   21 capped to derived_from
+   4 inputs named as not in the campaign      0 open questions
+   1.3 s, campaign.json 382 KB; a second run writes nothing (74 skipped)
+```
+
+**The run record is the link a path cannot give.** A product's path
+(`analysis/results/derive_.../slopes.csv`) names no sample, but the run that
+wrote it declares the plate exports it read, and ingest has already split
+those into wells. So the samples come down the lineage: resolve each declared
+input to the row it already is, inherit its samples and its experiment, and
+the output is placed without guessing. A chain resolves two ways — the
+parent's `analysis_id`, and the parent's output directory given as a source —
+and both land on the same row.
+
+**74 of 641, not 641 of 641, and that is the point.** The results tree holds
+641 files; 74 are declared products. The rest are unpacked archive members,
+scripts, logs and the re-saves of 14 failed attempts. A run says what it
+meant to produce, so that declaration — not a walk of the directory — is what
+the campaign indexes. This is the "the human only needs to see the final
+result" requirement made structural rather than filtered later.
+
+**Three judgements, each visible rather than silent.** A failed run (or one
+its own verifier rejected) is counted and skipped, not recorded as a result —
+`--include-failed` takes them when someone wants them. An input the campaign
+does not know is listed by path instead of guessed at, and its product is
+still recorded, link-less. And past 96 samples behind one result the sample
+link is dropped with the reason on the row: `derived_from` still reaches the
+samples one hop further out, and a thousand ids on one row is a denormalisation
+nobody asked for. 21 of the 74 hit that cap, all of them multi-plate
+aggregations.
+
+**What `verdict` means here.** It is the run's own verifier's word, copied
+verbatim. Nothing in the campaign layer judges an analysis; the layer records
+who said what, which is also why `script` is on the row — a number a reviewer
+doubts leads back to the file and then to the code that wrote it.
 
 ## The UI: status before schema
 
@@ -573,6 +627,16 @@ below the cursor, full edit explicit), because this file is a lab record.
   absolute paths in `deliverables.json` for no gain over a metadata field.
 - **Replacing the delegation ledger.** Not in scope. It shrinks as a
   consequence of stage 3; removing it is a separate decision.
+- **A shared deny-list for `campaign.json` across the file tools.** Partly
+  done, and the gap is named rather than hidden. The planning orchestrator
+  refuses a file tool aimed at `campaign.json` through the seam that already
+  refuses `checkpoint.json` (`_state_backed_refusal`), with its own message:
+  the document is hand-editable by a *person in an editor*, while a text tool
+  would write it without the lock and without validation. The analyze and
+  simulate orchestrators have no such seam, so the same guard there wants a
+  shared deny list — which is four files and a different review surface. The
+  asymmetry is pre-existing: `checkpoint.json` is refused in exactly one of
+  the four today.
 
 ## Settled
 
