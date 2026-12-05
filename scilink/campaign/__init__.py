@@ -15,14 +15,17 @@ One campaign per session, and a session writes only its own. Reading another
 campaign is supported (``open_campaign(root, read_only=True)``); writing to
 one is not.
 
-Stage 1 of ``docs/proposals/campaign-layer.md``: the schema, the store, ID
-minting and the index. Ingest, the agent tool surface and the web UI are
-later stages — nothing here reads or writes an agent prompt yet.
+Stages 1 and 2 of ``docs/proposals/campaign-layer.md``: the schema, the store,
+ID minting, the index, the pluggable content readers and the ingest pass. The
+agent tool surface and the web UI are later stages — nothing here reads or
+writes an agent prompt yet, and ``ingest.scan`` takes an ``adjudicator``
+callable where one will attach.
 """
 
 from __future__ import annotations
 
-from . import ids, index, schema, store
+from . import ids, index, ingest, readers, schema, store
+from .ingest import IngestBlocked, IngestPlan, Proposal
 from .schema import (BATCH, DATAFILE, EXPERIMENT, KINDS, RESULT, SAMPLE,
                      SchemaError, validate)
 from .store import (Campaign, CampaignError, ReadOnlyCampaign, campaign_path,
@@ -30,7 +33,8 @@ from .store import (Campaign, CampaignError, ReadOnlyCampaign, campaign_path,
 
 __all__ = [
     "BATCH", "SAMPLE", "EXPERIMENT", "DATAFILE", "RESULT", "KINDS",
-    "Campaign", "CampaignError", "ReadOnlyCampaign", "SchemaError",
-    "campaign_path", "discover", "exists", "ids", "index", "init",
-    "open_campaign", "schema", "store", "validate",
+    "Campaign", "CampaignError", "IngestBlocked", "IngestPlan", "Proposal",
+    "ReadOnlyCampaign", "SchemaError",
+    "campaign_path", "discover", "exists", "ids", "index", "ingest", "init",
+    "open_campaign", "readers", "schema", "store", "validate",
 ]

@@ -1,10 +1,13 @@
 # Proposal: the campaign is a thing, not a folder
 
-Status: drafted 2026-12-04 on `feature-campaign-visualization`, revised the
-same day with the decisions under "Settled". **Stage 1 is implemented**
-(`scilink/campaign/`, `scilink campaign`, `tests/test_campaign_store.py`) and
-checked against the campaign below — see "What the schema check against the
-real campaign showed". Stages 2-6 are not started.
+Status: drafted 2026-12-04 on `feature-campaign-visualization`, revised with
+the decisions under "Settled". **Stages 1 and 2 are implemented** —
+`scilink/campaign/` (schema, store, ids, index, readers, ingest),
+`scilink campaign init/list/show/add/get/link/query/ingest/tables`, and 69
+tests across `tests/test_campaign_store.py` and
+`tests/test_campaign_ingest.py` — and checked against the campaign below; see
+"What the schema check against the real campaign showed" and "What ingest did
+to the real notebook folder". Stages 3-6 are not started.
 The measurements below are from one real campaign
 (`meta_session_20261012_151701`, aqueous phosphate lanthanide separations
 screening: 20 delegations, 29 analysis result directories, 767 files, 107 MB,
@@ -241,10 +244,47 @@ only unambiguous drift and reports the rest as `locked_schema_gap` rather than
 a silent NaN — an unresolved link a person can see beats a wrong one nobody
 can.
 
+Three rules steel this against the failure modes the real campaign showed.
+
+**1. Look inside the file; the path is the weak signal.** A filename is a
+hint a human typed, and the 509 unplaced files of the measured campaign are
+mostly what happens when a path is all you have. The data usually declares its
+own samples. A `.skax` is a zip whose `Session.xml` carries the plate, 96
+`<Well>` elements with `WellLocationX`/`WellLocationY`, and per-well
+`ReplicateContent` with a name, sample type, concentration, dilution and
+group — a full sample manifest, if you know where to look (and know to resolve
+the `z:Ref` back-references, or half of it reads as empty). A delimited table
+usually names its wells or samples in a header. **So content evidence
+auto-links and filename evidence only ever proposes**, flagged
+`needs_review`: those are different strengths and the schema should not record
+them as the same thing.
+
+**2. A large miss is one question, not a hundred.** Queueing 509 individual
+questions is the same as losing the files. When the unresolved share of an
+ingest crosses a threshold, the run **stops and asks once**, with the pattern
+it saw rather than the files it failed on: "none of these 500 files under
+`analysis/results/` has a sample I can find — are these agent outputs that
+should link through their run record?" The partial work is not applied. A
+small miss stays per-file, where a per-file question is answerable.
+
+**3. An unknown format is a request for the instrument's file schema.** When
+no reader can open a suffix, the agent asks for one — once per format, not
+once per file — and says what it needs: where the sample identity, the well
+or channel index, and the acquisition time live in that file. This is the
+seam to the instrument-schema work happening outside this project: the
+campaign already carries `experiment.instrument` and `datafile.kind`, so what
+comes back has somewhere to live, and a reader registered for a suffix turns
+every later file of that format into content evidence. Readers are therefore
+**pluggable by design** — the same drop-in seam the data-processing goal asks
+for, and the reason the format knowledge lives in a reader rather than in the
+ingest prompt.
+
 The notebook `.txt` is an ingest source in its own right, not just an
 attachment: it is the human's event log, and parsing it loosely (proposed
 entries, human-confirmed) is how experiments that nobody told the system about
-enter the database.
+enter the database. It is never itself a sample — the measured check turned
+`101426_Phosphate_Campaign_Notebook.txt` into a specimen called "Phosphate",
+so narrative files are classified out before any name parsing runs.
 
 ## Identity: campaign IDs are typed, sample IDs are issued
 
@@ -379,9 +419,13 @@ Each stage is independently useful and testable headless.
    above is used to check the schema holds against real shapes and volumes,
    not as a migration target. A backfill reader may appear later as a
    convenience; nothing should be designed around it.
-2. **Linking and ingest.** The filename recogniser, the ingest agent, the
-   `needs_review` and open-questions trays, `notebook/` watched. Measured on
-   this campaign's 767 files, where the correct answers are known.
+2. **Linking and ingest.** Pluggable content readers, classification, the
+   filename recogniser, the evidence ladder, the blocked-ask rule, the
+   per-format schema request, and the `needs_review` / open-questions trays.
+   Done; measured above. The LLM adjudicator attaches at `ingest.scan`'s
+   `adjudicator` seam, and `notebook/` is an inbox a person or the CLI feeds
+   rather than a watched directory — watching it is a daemon question, not a
+   schema one.
 3. **Agent surface.** `campaign_query` / `register` / `link` /
    `open_questions` on all three orchestrators; `record_deliverable` extended
    with `kind`, `sample_ids`, `experiment_id`, `derived_from`; `files_produced`
@@ -438,6 +482,49 @@ than dropped, which is the design working — but it means the open-questions
 tray is the main surface on day one, and that linking agent outputs back to
 samples must come from the run's own record (`analysis_results`), not from
 paths.
+
+## What ingest did to the real notebook folder
+
+Stage 2 run over the same campaign's `uploads/Notebook/` (27 files), to be
+compared with the 509-of-531 unplaced that the path-only check produced:
+
+```
+27 files   21 data   2 narrative   3 script   1 note
+21  linked from the file's contents          0 proposed from a filename
+ 0  no sample found                          0 open questions
+→ 21 batches, 1091 samples, 21 experiments, 27 datafiles
+  scan 0.07 s, apply 1.09 s, campaign.json 292 KB; a second run skips all 27
+```
+
+**Reading inside the file is the whole difference.** Every data file linked on
+content; none had to fall back to its name. `whole_plate_turbidity_control.skax`
+— one of the five files the filename convention refused — came back with 96
+wells, because the file says what it holds even though its name does not. The
+plates carry 52, 56 or 96 loaded wells, and the 40 empty wells of a part-loaded
+96-well plate are reported and marked rather than minted as phantom samples.
+
+**Two silent-merge bugs this found, both now structural.** Each is the same
+mistake in a different field: trusting a name an *instrument* generated as
+though a person had chosen it.
+
+1. **All 21 exports call their plate "Plate 1."** Taking the container name as
+   the batch label merged twenty plates into one batch. The batch is the run —
+   its date and descriptor — and the container is kept as a description.
+2. **SkanIt names every unknown `Un0001`, `Un0002`, …** per plate, so naming
+   samples after the instrument's label collapsed a plate into one sample. The
+   well position is the identity when the labels are instrument defaults (the
+   reader says when they are); a name a person actually chose wins over the
+   position.
+
+**A tray that nags is a tray nobody reads.** Scripts, notes and the campaign's
+own notebook are recorded as datafiles but are *settled* by their
+classification — they legitimately have no sample, so they never appear as open
+questions. Only a `raw`/`processed`/`figure`/`intermediate` file with no sample
+is a question (`schema.SAMPLE_BEARING_KINDS`).
+
+Still unmeasured: the 509 agent outputs under `analysis/results/`. They are
+what the blocked-ask rule exists for, and linking them wants the run's own
+record rather than a reader — stage 3, with the ledger work.
 
 ## The UI: status before schema
 

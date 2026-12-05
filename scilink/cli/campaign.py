@@ -12,6 +12,7 @@ and diffed without the app.
     scilink campaign add <kind> --label L     # a batch, sample, experiment, ...
     scilink campaign get <record id>
     scilink campaign link <record id> <other id> --field sample_ids
+    scilink campaign ingest [--apply]         # read notebook/, propose links
     scilink campaign query "SELECT ..."       # one SELECT over the index
     scilink campaign tables                   # what a query may refer to
 
@@ -65,9 +66,52 @@ def _print_open_questions(camp) -> None:
                   f"{r.get('label') or r.get('title')}")
 
 
+def _ingest(camp, args) -> int:
+    from scilink.campaign import ingest, schema
+
+    plan = ingest.scan(camp, args.source, ask_threshold=args.ask_threshold)
+    summary = plan.summary()
+    print(f"{summary['files']} file(s) under {plan.source}")
+    print(f"  data {summary['data']}" + "".join(
+        f"   {c} {n}" for c, n in (summary.get("other") or {}).items()))
+    for evidence, count in sorted((summary.get("by_evidence") or {}).items()):
+        shown = {"content": "linked from the file's contents",
+                 "name": "proposed from the filename (needs review)",
+                 "none": "no sample found"}.get(evidence, evidence)
+        print(f"  {count:>4}  {shown}")
+
+    if args.verbose:
+        for p in plan.proposals:
+            where = (f"{p.batch_label} / {len(p.sample_labels)} sample(s)"
+                     if p.batch_label else "-")
+            print(f"    [{p.evidence:7}] {p.path.name:48} {where}")
+
+    for request in plan.schema_requests:
+        print(f"\n⚠️  {request.question}")
+
+    if plan.blocked:
+        print(f"\n🛑 {plan.block_question}")
+        print("\nNothing was written. Answer that, or re-run with a lower "
+              "--ask-threshold to ingest anyway.")
+        return 2
+
+    if not args.apply:
+        print("\n(dry run — pass --apply to write these records)")
+        return 0
+
+    written = ingest.apply(camp, plan, include_unresolved=not args.skip_unresolved)
+    parts = [f"{schema.TABLE[k]} {written[k]}" for k in schema.KINDS if written.get(k)]
+    print("\n✅ wrote " + ("   ".join(parts) if parts else "nothing")
+          + (f"   (skipped {written['skipped']} already registered)"
+             if written.get("skipped") else ""))
+    _print_open_questions(camp)
+    return 0
+
+
 def main():
     from scilink.campaign import (CampaignError, SchemaError, discover, index,
                                   init, schema)
+    from scilink.campaign.ingest import IngestBlocked
 
     parser = argparse.ArgumentParser(prog="scilink campaign", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -106,6 +150,17 @@ def main():
     p_query = sub.add_parser("query", help="one SELECT over the index")
     p_query.add_argument("sql")
     p_query.add_argument("--limit", type=int, default=50)
+
+    p_ing = sub.add_parser("ingest", help="read notebook/ and propose where files belong")
+    p_ing.add_argument("--source", help="directory to read (default: <campaign>/notebook)")
+    p_ing.add_argument("--apply", action="store_true",
+                       help="write the records (default is a dry run)")
+    p_ing.add_argument("--skip-unresolved", action="store_true",
+                       help="do not register files with no sample found")
+    p_ing.add_argument("--ask-threshold", type=float, default=0.5,
+                       help="unresolved share that stops the run and asks once")
+    p_ing.add_argument("-v", "--verbose", action="store_true",
+                       help="one line per file")
 
     args = parser.parse_args()
     root = args.root
@@ -176,9 +231,15 @@ def main():
             print(json.dumps(rows, indent=2, default=str))
             return 0
 
+        if args.action == "ingest":
+            return _ingest(camp, args)
+
     except SchemaError as exc:
         print(f"❌ Refused: {exc}", file=sys.stderr)
         return 1
+    except IngestBlocked as exc:
+        print(f"🛑 {exc}", file=sys.stderr)
+        return 2
     except (CampaignError, index.QueryRefused, json.JSONDecodeError, OSError) as exc:
         print(f"❌ {exc}", file=sys.stderr)
         return 1

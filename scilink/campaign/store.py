@@ -288,8 +288,13 @@ class Campaign:
         """
         doc = self.document()
         datafiles = doc.get(schema.TABLE[schema.DATAFILE]) or []
+        # Only a file that SHOULD belong to a sample is an open question. A
+        # script, a report or the campaign's own notebook legitimately has
+        # none, and a tray that nags about them forever is a tray nobody
+        # reads.
         unplaced = [r for r in datafiles
-                    if not r.get("sample_ids") and not r.get("experiment_id")]
+                    if (r.get("kind") or "raw") in schema.SAMPLE_BEARING_KINDS
+                    and not r.get("sample_ids") and not r.get("experiment_id")]
         needs_review = [dict(r, _kind=k) for k in schema.KINDS
                         for r in (doc.get(schema.TABLE[k]) or []) if r.get("needs_review")]
         planned = [dict(r, _kind=k) for k in (schema.BATCH, schema.EXPERIMENT)

@@ -65,6 +65,12 @@ STATUS = {BATCH: BATCH_STATUS, SAMPLE: SAMPLE_STATUS, EXPERIMENT: EXPERIMENT_STA
 #: was meant to read; it is recorded so lineage is complete, and filtered out
 #: of every human-facing view.
 DATAFILE_KIND = ("raw", "processed", "figure", "report", "script", "intermediate")
+
+#: The datafile kinds that OUGHT to belong to a sample. A script, a report or
+#: the campaign's own notebook is complete without one, so it is never an
+#: open question; a raw acquisition with no sample is.
+SAMPLE_BEARING_KINDS = ("raw", "processed", "figure", "intermediate")
+
 RESULT_KIND = ("figure", "report", "table", "model", "document", "other")
 
 #: How a record came to exist. Read by the UI to show what a person must check.
